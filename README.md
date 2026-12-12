@@ -2,6 +2,12 @@
 
 **Find shortest counterexamples and generate regression fixtures for ordered glob filters.** 用于打包清单、构建产物筛选和 CI 规则重构。即使仓库暂时没有触发差异的文件，也能构造一条反例。
 
+[![verify](https://github.com/jayjay9191/orderlens/actions/workflows/verify.yml/badge.svg)](https://github.com/jayjay9191/orderlens/actions/workflows/verify.yml)
+
+![离线演示](demo/preview.png)
+
+**0.2.0 更新**　新增双向最短反例与文件清单 API，修复预算耗尽时漏报队列内反例，加入实仓回放。
+
 ## 从源代码复跑
 
 使用 MoonBit 工具链，命令行桥接和演示构建另需 Node.js 20+。核心库只依赖 MoonBit 标准库。已在 Windows 的 moon 0.1.20261117、moonc 0.10.21、Node.js 24 下验证。原生目标需要本机 C 工具链。
@@ -17,7 +23,7 @@ python verify.py
 
 双击生成的 `demo.html`，无需服务器。源模板 `demo/index.html` 需要经过构建。只用库时，将本地模块接入 MoonBit workspace，按 `cmd/main/moon.pkg` 导入，示例调用见 `cmd/main/main.mbt`。
 
-命令行读取 JSONL，一行一个请求。PowerShell 示例为 `Get-Content example.jsonl | node cli.cjs`，POSIX 终端用 `node cli.cjs < example.jsonl`。
+命令行读取 JSONL，一行一个请求。未知字段、重复键和额外命令行参数均按错误处理。PowerShell 示例为 `Get-Content example.jsonl | node cli.cjs`，POSIX 终端用 `node cli.cjs < example.jsonl`。
 
 独立对照仅使用 Python 3.10+ 标准库。示例输入如下。
 
@@ -39,6 +45,15 @@ python verify.py
 每个模式编译成带空转移的有限自动机。组合状态记录所有模式的有序活动位置集合以及是否在段首。到达同一状态后，未来所有后缀的行为相同，只需保留首次到达它的父节点。按单位字符进行广度优先搜索，在每个合法结束位置分别选择两边最早的命中行。第一次发现结果不同，沿父链回溯得到字符数最短的路径。所有未在模式中作为字面量出现的非斜杠字符可共用一个代表。相同长度的反例不保证按字典序最小。
 
 若探索 S 个状态、每个状态平均有 P 个活动位置、字符分类数 K，转移开销约 O(SKP)，状态存储约 O(SP)。最坏情况可能指数增长。状态预算可选 1–50000；另设 1200 万次活动位置扫描估算和 150 万个累计存储位置上限。触顶保留已发现的反例，不推断等价或未命中。
+
+## 可复现的实测
+
+在上述 JS 构建后运行 `python field.py`，需要已登录的 GitHub CLI 与网络。CI 使用相同入口。测试数据固定到公开提交，不会上传用户文件。
+
+- 数据来自 [MoonBit core](https://github.com/moonbitlang/core/tree/f736627fa0d19fb2e91a69995220095c75ee1490)、[Requests](https://github.com/psf/requests/tree/76dfda3dbbe33933fa68700320ad889a3b97aa6a) 和 [Hackathon2026](https://github.com/moonbitlang/Hackathon2026/tree/7d21879969c2b321d3f5deb37d631028272ef935) 的文件树，分别为 2233、130、39 条路径。规则为本项目设计的实验条件。
+- 五组变更共 12010 次文件判断，逐项对照独立正则实现。取消测试过滤后 core 多纳入 893 个文件。把兜底规则提前后 Requests 多纳入 68 个文件。另有 16000 条合成路径检验共享前缀场景。
+- `audit(before, after, paths)` 通过相同的状态转移与首命中逻辑核对实际清单。JSONL 增加 paths 字符串数组并运行 `node cli.cjs --manifest`。结果按输入顺序和重复次数列出 added、removed 并统计 unchanged。最多 100000 项，每项 4096 字符。遇到非法路径或超限整行输出 null，退出 2。缓存最多 20 万条边和 150 万个位置，处理预算 2000 万字符及未缓存活动位置。清单没有变化时，仍应使用 compare 检查未来新文件。
+- compare 的 added 和 removed 现在分别提供两个方向的最短反例。在完整搜索中，两者都非空表示两组纳入集互不包含。部分搜索时，空值表示未找到，不能断言不存在。
 
 ## 验证与来源
 
