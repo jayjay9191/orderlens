@@ -444,3 +444,28 @@ test "file and directory errors identify the original row before sorting" {
     assert_eq(e.other, -1)
   }
 }
+
+///|
+test "an unbounded tail absorbs redundant starts, a fixed tail does not" {
+  for tree_domain in [false, true] {
+    let r = @orderlens.compare(
+      [],
+      ["+**a????????????????*.zip"],
+      tree_domain~,
+      budget=256,
+    )
+    assert_eq(r.status, "different")
+    assert_eq(r.added.length(), 21)
+    let proof = @orderlens.compare(
+      ["+**a????????????????*.zip"],
+      ["+**a*????????????????.zip"],
+      tree_domain~,
+      budget=256,
+    )
+    assert_eq(proof.status, "equivalent")
+  }
+  let g = @orderlens.audit([], ["+**a??.zip"], [
+    "aabb.zip", "abbb.zip", "a/bc.zip",
+  ]).unwrap()
+  assert_eq(g.added, ["aabb.zip"])
+}

@@ -112,6 +112,11 @@ jobs:
           document.getElementById('strict').click()
           setText('b','+**/../**')
           if (shortest() !== '纳入结果一致') throw Error('phantom change')
+          press(11)
+          if (shortest() !== '纳入结果一致') throw Error('unbounded wildcard suffix')
+          setText('a','')
+          setText('b','\uFEFF+src/**')
+          if (shortest() !== 'src/a') throw Error('leading BOM')
           document.body.setAttribute('data-verified','yes')
           </script>
           HTML

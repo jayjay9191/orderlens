@@ -1,6 +1,6 @@
 """Independent full-match regex oracle. Run from this repo after the JS build."""
 from itertools import product
-import json, random, re, subprocess, sys, tempfile, zipfile
+import json, random, re, stat, subprocess, sys, tempfile, zipfile
 from pathlib import Path
 
 rng = random.Random(202612)
@@ -452,3 +452,21 @@ with tempfile.TemporaryDirectory() as tmp:
     for f,data in [(policy,"+**"),(inventory,"src/a.mbt")]:
         f.write_text(data+"\n",encoding="utf-8-sig")
     subprocess.run([sys.executable,"check_zip.py",str(policy),str(z),"--source",str(inventory)],check=True)
+
+    # An empty regular file is valid. Directory attributes must not fake it.
+    for host, mode, dos, version, expected in [
+        (3, stat.S_IFREG, 0, 20, 0), (3, 0, 0, 20, 0),
+        (3, stat.S_IFDIR, 0, 20, 2), (0, 0, 16, 20, 2),
+        (3, stat.S_IFDIR, 16, 20, 2), (3, stat.S_IFREG, 16, 20, 2),
+        (3, stat.S_IFREG, 0, zipfile.MAX_EXTRACT_VERSION+1, 2),
+    ]:
+        name = zipfile.ZipInfo("src/a.mbt")
+        name.create_system = host
+        name.external_attr = ((mode | 0o644) << 16) | dos
+        name.extract_version = version
+        with zipfile.ZipFile(z,"w") as archive:
+            archive.writestr(name,b"")
+        job = subprocess.run([sys.executable,"check_zip.py",str(policy),str(z),"--source",str(inventory)],
+                             text=True,capture_output=True)
+        assert job.returncode == expected and "Traceback" not in job.stderr, (name,job)
+print("PASS ZIP directory attributes, empty files and unsupported versions")

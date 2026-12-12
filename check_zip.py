@@ -2,6 +2,7 @@
 import argparse
 import json
 from pathlib import Path
+import stat
 import subprocess
 import sys
 import zipfile
@@ -28,6 +29,11 @@ def check(policy, archive, source=None):
         entries = package.infolist()
         if any(f.orig_filename != f.filename or "\\" in f.orig_filename for f in entries):
             raise ValueError("ambiguous ZIP entry name")
+        for f in entries:
+            kind = stat.S_IFMT(f.external_attr >> 16) if f.create_system == 3 else 0
+            directory = kind == stat.S_IFDIR or bool(f.external_attr & 0x10)
+            if (directory and not f.is_dir()) or (f.is_dir() and kind not in (0, stat.S_IFDIR)):
+                raise ValueError(f"ambiguous ZIP directory attributes: {f.filename!r}")
         if any(f.is_dir() and f.file_size for f in entries):
             raise ValueError("directory contains data")
         paths = [f.filename for f in entries if not f.is_dir()]
@@ -53,6 +59,6 @@ if __name__ == "__main__":
     args = parser.parse_args()
     try:
         sys.exit(check(args.policy, args.archive, args.source))
-    except (ValueError, OSError, zipfile.BadZipFile) as error:
+    except (ValueError, OSError, NotImplementedError, zipfile.BadZipFile) as error:
         print(error, file=sys.stderr)
         sys.exit(2)

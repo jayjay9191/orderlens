@@ -12,6 +12,7 @@ priv enum Token {
 ///|
 priv struct Program {
   code : Array[Token]
+  subsumes_from : Array[Int32]
   starts : Array[Int32]
   actions : Array[Bool]
 }
@@ -124,7 +125,22 @@ fn compile(rules : Array[String]) -> Program? {
     ends[pattern] = code.length()
     code.push(End(bit))
   }
-  Some({ code, starts, actions, })
+  // For a run of '?' followed by '*' or '**', fewer remaining questions
+  // accept every suffix accepted by more. The star can absorb the extra
+  // non-slash characters. Never cross a literal or a fixed-width tail.
+  let subsumes_from = Array::makei(code.length(), i => i)
+  for i, token in code {
+    if token is Star || token is Tree {
+      let mut first = i
+      while first > 0 && code[first - 1] is One {
+        first -= 1
+      }
+      for j in (first + 1)..<=i {
+        subsumes_from[j] = first
+      }
+    }
+  }
+  Some({ code, starts, actions, subsumes_from, })
 }
 
 ///|
@@ -175,8 +191,14 @@ fn Program::symbols(
 /// Adjacent stars are collapsed or rejected during parsing.
 fn Program::add(self : Program, out : Array[Int32], pos : Int32) -> Unit {
   // A previous transition may have added this star and its epsilon successor.
-  if out.last() is Some(last) && last >= pos {
-    return
+  if out.last() is Some(last) {
+    if last >= pos {
+      return
+    }
+    // Positions arrive in order. Only the furthest start in a run survives.
+    if last >= self.subsumes_from[pos] {
+      ignore(out.pop())
+    }
   }
   out.push(pos)
   if self.code[pos] is Star || self.code[pos] is Tree {
