@@ -120,3 +120,13 @@ test "inactive literals no longer exhaust work for a small active alphabet" {
   assert_eq(r.removed.length(), 14)
   assert_eq(r.shadow_before, [1])
 }
+
+///|
+test "individual deletion has a shortest witness independent of reachability" {
+  let r = @orderlens.compare(["+a", "+**", "-b"], ["-a", "+a*", "-**"])
+  assert_eq(r.deletion_before, ["", "b", ""])
+  assert_eq(r.deletion_after, ["a", "aa", ""])
+  assert_eq(r.examples_before[0], "a")
+  assert_eq(@orderlens.compare(["+a", "+a"], []).deletion_before, ["", ""])
+  assert_eq(@orderlens.compare(["+a", "+b"], [], budget=2).deletion_before, [])
+}

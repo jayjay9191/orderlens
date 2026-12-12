@@ -32,6 +32,8 @@ pub struct Report {
   examples_after : Array[String]
   shadow_before : Array[Int32]
   shadow_after : Array[Int32]
+  deletion_before : Array[String]
+  deletion_after : Array[String]
   states : Int32
 }
 
@@ -180,20 +182,30 @@ fn Program::winners(
   self : Program,
   active : Array[Int32],
   split : Int32,
-) -> (Int32, Int32) {
+) -> (Int32, Int32, Int32, Int32) {
   let mut a = -1
   let mut b = -1
+  let mut alt_a = -1
+  let mut alt_b = -1
   for pos in active {
     if self.code[pos] is End(id) {
       if id < split && a < 0 {
         a = id
-      }
-      if id >= split && b < 0 {
+      } else if id < split && alt_a < 0 {
+        alt_a = id
+      } else if id >= split && b < 0 {
         b = id
+      } else if id >= split && alt_b < 0 {
+        alt_b = id
       }
     }
   }
-  (a, b)
+  (a, b, alt_a, alt_b)
+}
+
+///|
+fn Program::includes(self : Program, id : Int32) -> Bool {
+  id >= 0 && self.actions[id]
 }
 
 ///|
@@ -226,6 +238,8 @@ pub fn compare(
     examples_after: [],
     shadow_before: [],
     shadow_after: [],
+    deletion_before: [],
+    deletion_after: [],
     states: 0,
   }
   let split = before.length()
@@ -240,6 +254,7 @@ pub fn compare(
   let visited : Map[State, Bool] = Map([])
   visited[root] = true
   let reached = Array::make(count, "")
+  let deletion = Array::make(count, "")
   let mut result = { ..blank, status: "equivalent", }
   let mut added = ""
   let mut removed = ""
@@ -250,15 +265,23 @@ pub fn compare(
   while head < nodes.length() {
     let state = nodes[head].state
     if !state.boundary {
-      let (a, b) = p.winners(state.active, split)
+      let (a, b, alt_a, alt_b) = p.winners(state.active, split)
       if a >= 0 && reached[a] == "" {
         reached[a] = trace(nodes, head)
       }
       if b >= 0 && reached[b] == "" {
         reached[b] = trace(nodes, head)
       }
-      let left = a >= 0 && p.actions[a]
-      let right = b >= 0 && p.actions[b]
+      let left = p.includes(a)
+      let right = p.includes(b)
+      // Only deleting the winning rule can change a path's decision.
+      // The next match (or the default) then decides for this side.
+      if a >= 0 && deletion[a] == "" && left != p.includes(alt_a) {
+        deletion[a] = trace(nodes, head)
+      }
+      if b >= 0 && deletion[b] == "" && right != p.includes(alt_b) {
+        deletion[b] = trace(nodes, head)
+      }
       if left && !right && removed == "" {
         removed = trace(nodes, head)
       }
@@ -337,6 +360,8 @@ pub fn compare(
   {
     ..result,
     states: nodes.length(),
+    deletion_before: deletion[:split].to_owned(),
+    deletion_after: deletion[split:].to_owned(),
     examples_before: reached[:split].to_owned(),
     examples_after: reached[split:].to_owned(),
   }

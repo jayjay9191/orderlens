@@ -72,9 +72,9 @@ pub fn audit(
       }
       edges[key] = state
     }
-    let (a, b) = p.winners(states[state], before.length())
-    let left = a >= 0 && p.actions[a]
-    let right = b >= 0 && p.actions[b]
+    let (a, b, _, _) = p.winners(states[state], before.length())
+    let left = p.includes(a)
+    let right = p.includes(b)
     if left == right {
       unchanged += 1
     } else if left {
