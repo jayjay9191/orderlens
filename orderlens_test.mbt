@@ -76,3 +76,10 @@ test "overlapping star paths do not multiply active positions" {
   assert_true(r.states <= 4)
   assert_eq(r.examples_before, ["a"])
 }
+
+///|
+test "pending shortest differences survive budget exhaustion" {
+  let r = @orderlens.compare(["+a", "+b"], [], budget=2)
+  assert_eq(r.status, "different_partial")
+  assert_eq(r.witness, "a")
+}

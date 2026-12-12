@@ -231,10 +231,16 @@ pub fn compare(
         }
       }
     }
+    // The queue still contains a BFS prefix, including any earlier witnesses.
+    if truncated {
+      head += 1
+      continue
+    }
     work += p.alphabet.length() * state.active.length()
     if work > 12000000 {
       truncated = true
-      break
+      head += 1
+      continue
     }
     for c in p.alphabet {
       if c == '/' && state.boundary {
@@ -254,9 +260,6 @@ pub fn compare(
         visited[key] = true
         nodes.push({ state: key, parent: head, via: c, })
       }
-    }
-    if truncated {
-      break
     }
     head += 1
   }
