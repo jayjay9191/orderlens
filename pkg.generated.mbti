@@ -1,0 +1,30 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "jayjay9191/orderlens"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn compare(Array[String], Array[String], budget? : Int32) -> Report
+
+// Errors
+
+// Types and methods
+#derive(@debug.Debug, @json.ToJson)
+pub struct Report {
+  status : String
+  witness : String
+  before : Int32
+  after : Int32
+  before_included : Bool
+  after_included : Bool
+  shadow_before : Array[Int32]
+  shadow_after : Array[Int32]
+  states : Int32
+}
+
+// Type aliases
+
+// Traits

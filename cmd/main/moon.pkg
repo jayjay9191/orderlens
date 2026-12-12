@@ -1,0 +1,6 @@
+import {
+  "jayjay9191/orderlens" @lib,
+  "moonbitlang/core/json",
+}
+
+pkgtype(kind: "executable")

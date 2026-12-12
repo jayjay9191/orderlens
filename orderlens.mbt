@@ -1,0 +1,273 @@
+///|
+/// First-match rule syntax: +pattern includes, -pattern excludes. Default: exclude.
+/// '*' and '?' cannot cross a slash, '**' can. No implicit slash removal.
+priv enum Token {
+  Literal(Char)
+  One
+  Star
+  Tree
+  End(Int32)
+}
+
+///|
+priv struct Program {
+  code : Array[Token]
+  starts : Array[Int32]
+  alphabet : Array[Char]
+  actions : Array[Bool]
+}
+
+///|
+/// Indexes are zero based. -1 denotes the default.
+#derive(ToJson, Debug)
+pub struct Report {
+  status : String
+  witness : String
+  before : Int32
+  after : Int32
+  before_included : Bool
+  after_included : Bool
+  shadow_before : Array[Int32]
+  shadow_after : Array[Int32]
+  states : Int32
+}
+
+///|
+fn compile(rules : Array[String]) -> Program? {
+  let code : Array[Token] = []
+  let starts = []
+  let actions = []
+  let literals : Map[Char, Bool] = Map([])
+  let allowed = "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ._-".to_array()
+  for id, rule in rules {
+    if rule.length() < 2 || rule.length() > 129 {
+      return None
+    }
+    let chars = rule.to_array()
+    if chars[0] != '+' && chars[0] != '-' {
+      return None
+    }
+    actions.push(chars[0] == '+')
+    starts.push(code.length())
+    let mut i = 1
+    while i < chars.length() {
+      match chars[i] {
+        '*' =>
+          if i + 1 < chars.length() && chars[i + 1] == '*' {
+            i += 1
+            if i + 1 < chars.length() && chars[i + 1] == '*' {
+              return None
+            }
+            code.push(Tree)
+          } else {
+            code.push(Star)
+          }
+        '?' => code.push(One)
+        c => {
+          if c != '/' && !allowed.contains(c) {
+            return None
+          }
+          literals[c] = true
+          code.push(Literal(c))
+        }
+      }
+      i += 1
+    }
+    code.push(End(id))
+  }
+  // All nonliteral, nonslash characters have the same transitions.
+  let alphabet = []
+  let mut other = false
+  for c in allowed {
+    if literals.contains(c) {
+      alphabet.push(c)
+    } else if !other {
+      alphabet.push(c)
+      other = true
+    }
+  }
+  alphabet.push('/')
+  Some({ code, starts, alphabet, actions, })
+}
+
+///|
+/// Positions are emitted in sorted order. A star also permits an epsilon step.
+/// Adjacent stars are collapsed or rejected during parsing.
+fn Program::add(self : Program, out : Array[Int32], pos : Int32) -> Unit {
+  if out.last() != Some(pos) {
+    out.push(pos)
+  }
+  if self.code[pos] is Star || self.code[pos] is Tree {
+    out.push(pos + 1)
+  }
+}
+
+///|
+fn Program::step(
+  self : Program,
+  active : Array[Int32],
+  c : Char,
+) -> Array[Int32] {
+  let out = []
+  for pos in active {
+    match self.code[pos] {
+      Tree => self.add(out, pos)
+      Star => if c != '/' { self.add(out, pos) }
+      One => if c != '/' { self.add(out, pos + 1) }
+      Literal(ch) => if c == ch { self.add(out, pos + 1) }
+      End(_) => ()
+    }
+  }
+  out
+}
+
+///|
+#derive(Hash, Eq)
+priv struct State {
+  active : Array[Int32]
+  boundary : Bool
+}
+
+///|
+priv struct Node {
+  state : State
+  parent : Int32
+  via : Char
+}
+
+///|
+fn trace(nodes : Array[Node], index : Int32) -> String {
+  let chars = []
+  let mut i = index
+  while i > 0 {
+    chars.push(nodes[i].via)
+    i = nodes[i].parent
+  }
+  chars.rev_in_place()
+  String::from_array(chars)
+}
+
+///|
+/// Compare ordered filters on nonempty relative paths without empty segments.
+/// "limit" is inconclusive, never a proof. Shadow lists require full exploration.
+pub fn compare(
+  before : Array[String],
+  after : Array[String],
+  budget~ : Int32 = 20000,
+) -> Report {
+  let blank : Report = {
+    status: "invalid",
+    witness: "",
+    before: -1,
+    after: -1,
+    before_included: false,
+    after_included: false,
+    shadow_before: [],
+    shadow_after: [],
+    states: 0,
+  }
+  let split = before.length()
+  let count = split + after.length()
+  if count > 64 || budget < 1 || budget > 50000 {
+    return blank
+  }
+  guard compile(before + after) is Some(p) else { return blank }
+  let start = []
+  for i in p.starts {
+    p.add(start, i)
+  }
+  let root = { active: start, boundary: true, }
+  let nodes : Array[Node] = [{ state: root, parent: -1, via: '/', }]
+  let visited : Map[State, Bool] = Map([])
+  visited[root] = true
+  let reached = Array::make(count, false)
+  let mut result = { ..blank, status: "equivalent", }
+  let mut head = 0
+  let mut work = 0
+  let mut stored = start.length()
+  let mut truncated = false
+  while head < nodes.length() {
+    let state = nodes[head].state
+    if !state.boundary {
+      let mut a = -1
+      let mut b = -1
+      for pos in state.active {
+        if p.code[pos] is End(id) {
+          if id < split && a < 0 {
+            a = id
+          }
+          if id >= split && b < 0 {
+            b = id
+          }
+        }
+      }
+      if a >= 0 {
+        reached[a] = true
+      }
+      if b >= 0 {
+        reached[b] = true
+      }
+      let left = a >= 0 && p.actions[a]
+      let right = b >= 0 && p.actions[b]
+      if left != right && result.status == "equivalent" {
+        result = {
+          ..blank,
+          status: "different",
+          witness: trace(nodes, head),
+          before: a,
+          after: if b < 0 {
+            -1
+          } else {
+            b - split
+          },
+          before_included: left,
+          after_included: right,
+        }
+      }
+    }
+    work += p.alphabet.length() * state.active.length()
+    if work > 12000000 {
+      truncated = true
+      break
+    }
+    for c in p.alphabet {
+      if c == '/' && state.boundary {
+        continue
+      }
+      let next = p.step(state.active, c)
+      if next.is_empty() {
+        continue
+      }
+      let key = { active: next, boundary: c == '/', }
+      if !visited.contains(key) {
+        stored += next.length()
+        if stored > 1500000 || nodes.length() >= budget {
+          truncated = true
+          break
+        }
+        visited[key] = true
+        nodes.push({ state: key, parent: head, via: c, })
+      }
+    }
+    if truncated {
+      break
+    }
+    head += 1
+  }
+  if truncated {
+    if result.status == "different" {
+      return { ..result, status: "different_partial", states: nodes.length(), }
+    }
+    return { ..blank, status: "limit", states: nodes.length(), }
+  }
+  for i in 0..<count {
+    if !reached[i] {
+      if i < split {
+        result.shadow_before.push(i)
+      } else {
+        result.shadow_after.push(i - split)
+      }
+    }
+  }
+  { ..result, states: nodes.length(), }
+}

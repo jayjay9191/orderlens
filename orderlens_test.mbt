@@ -1,0 +1,62 @@
+///|
+test "first match wins and a catch-all shadows later filters" {
+  let r = @orderlens.compare(["-build/**", "+**"], ["+**", "-build/**"])
+  assert_eq(r.status, "different")
+  assert_eq(r.witness, "build/a")
+  assert_true(!r.before_included && r.after_included)
+  assert_eq(r.shadow_after, [1])
+  assert_eq(r.shadow_before, [])
+}
+
+///|
+test "joint shadow, not just pairwise subsumption" {
+  let r = @orderlens.compare(["+a", "-a?*", "+a*"], ["+a"])
+  assert_eq(r.status, "equivalent")
+  assert_eq(r.shadow_before, [2])
+}
+
+///|
+test "wildcards and hierarchy" {
+  assert_eq(@orderlens.compare(["+*"], ["+**"]).witness, "a/a")
+  assert_eq(@orderlens.compare(["+?"], ["+*"]).witness, "aa")
+  assert_eq(@orderlens.compare(["+a/**/b"], []).witness, "a/a/b")
+  assert_eq(
+    @orderlens.compare(["+src/*.mbt"], ["+src/**.mbt"]).witness,
+    "src/a/.mbt",
+  )
+}
+
+///|
+test "empty segments are not paths; a matching deny is reachable" {
+  let r = @orderlens.compare(["-/a", "+a/", "+a//b", "-a"], [])
+  assert_eq(r.status, "equivalent")
+  assert_eq(r.shadow_before, [0, 1, 2])
+  assert_eq(@orderlens.compare([], []).status, "equivalent")
+}
+
+///|
+test "do not conflate a budget cutoff with equivalence" {
+  assert_eq(@orderlens.compare(["+**"], [], budget=1).status, "limit")
+  let r = @orderlens.compare(["+a*", "-a*b"], [], budget=2)
+  assert_eq(r.status, "different_partial")
+  assert_eq(r.witness, "a")
+  assert_eq(r.shadow_before, [])
+}
+
+///|
+test "invalid pattern syntax and bounds" {
+  for rule in ["+", "bad", "-***", "+[x]", "+🐈"] {
+    assert_eq(@orderlens.compare([rule], []).status, "invalid")
+  }
+  assert_eq(@orderlens.compare(Array::make(65, "+a"), []).status, "invalid")
+  assert_eq(@orderlens.compare([], [], budget=0).status, "invalid")
+}
+
+///|
+test "witness can be longer than sampled file lists" {
+  let path = "lib/alpha/examples/a-very-deep-directory/sample.mbt"
+  let r = @orderlens.compare([], ["+" + path])
+  assert_eq(r.witness, path)
+  assert_eq(r.before, -1)
+  assert_eq(r.after, 0)
+}
