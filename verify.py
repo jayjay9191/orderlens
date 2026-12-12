@@ -38,6 +38,12 @@ for case, raw in zip(cases,rows):
         assert decide(b,witness) == (r["after"],r["after_included"])
         assert r["before_included"] != r["after_included"]
     for key,filters in [("before",a),("after",b)]:
+        deletion = r["deletion_"+key]
+        assert len(deletion)==len(filters)
+        for idx,x in enumerate(deletion):
+            if x:
+                assert decide(filters,x)[0]==idx
+                assert decide(filters,x)[1]!=decide(filters[:idx]+filters[idx+1:],x)[1]
         examples = r["examples_"+key]
         assert len(examples)==len(filters)
         assert [i for i,x in enumerate(examples) if not x] == r["shadow_"+key]
@@ -46,6 +52,13 @@ for case, raw in zip(cases,rows):
     for path in paths:
         i,left = decide(a,path)
         j,right = decide(b,path)
+        for side,filters,winner,action in [("before",a,i,left),("after",b,j,right)]:
+            if winner<0: continue
+            if decide(filters[:winner]+filters[winner+1:],path)[1]!=action:
+                assert 0<len(r["deletion_"+side][winner])<=len(path),(case,r,path)
+            for k in range(winner+1,len(filters)):
+                if filters[k][1](path):
+                    assert winner in r["blockers_"+side][k],(case,r,path)
         if left != right:
             direction = r["added" if right else "removed"]
             assert direction and witness and len(path)>=len(direction)>=len(witness), (case,r,path)
@@ -76,3 +89,23 @@ for paths in [["a","a//b"],["/root"],["file name"],["a/"],["ok","x"*4097]]:
                          input=json.dumps(dict(before=[],after=[],paths=paths)))
     assert job.returncode==2 and job.stdout.strip()=="null"
 print("PASS manifest errors never return partial inventories")
+
+# Exact finite model: literals a/b and one-character wildcards, length <= 3.
+# 'c' represents every other segment character. Only zero/one slash is possible.
+universe = ["".join(x) for n in range(1,4) for x in product("abc/", repeat=n)
+            if x[0]!="/" and x[-1]!="/"]
+tiny = list(product(["+?","-a","+a","+a?","-??","-?/b","+?/?","+a/b","-/a"],repeat=3))
+data = "".join(json.dumps(dict(before=t,after=t[::-1]))+"\n" for t in tiny)
+rows = subprocess.run(["node","cli.cjs"],input=data,text=True,capture_output=True,check=True).stdout.splitlines()
+assert len(rows)==len(tiny)
+for t,line in zip(tiny,rows):
+    r = json.loads(line)
+    for side,seq in [("before",t),("after",t[::-1])]:
+        filters = [(rule[0]=="+",compile_rule(rule)) for rule in seq]
+        for k,(_,matches) in enumerate(filters):
+            reduced = filters[:k]+filters[k+1:]
+            blockers = sorted({decide(filters,x)[0] for x in universe if matches(x)}-{k})
+            flips = [x for x in universe if decide(filters,x)[1]!=decide(reduced,x)[1]]
+            assert r["blockers_"+side][k]==blockers,(seq,k,r)
+            assert len(r["deletion_"+side][k])==min(map(len,flips),default=0),(seq,k,r)
+print("PASS exact finite model", len(tiny)*2*3, "single-rule deletions and blocker sets")
