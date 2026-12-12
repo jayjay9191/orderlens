@@ -52,3 +52,9 @@ for data,code in [('{"before":[],"after":[]}',0),('{"before":["+*"],"after":[]}'
     check = subprocess.run(["node","cli.cjs","--check"],input=data,text=True,capture_output=True)
     assert check.returncode==code, (data,check)
 print("PASS 5 CLI exit-code checks")
+
+sample = json.loads(open("example.jsonl").read())
+for args, data in [([],dict(sample,typo=True)),(["--check","extra"], sample),([], {})]:
+    result = subprocess.run(["node","cli.cjs",*args],input=json.dumps(data),text=True,capture_output=True)
+    assert result.returncode==2, (args,result)
+print("PASS strict schema and arguments")

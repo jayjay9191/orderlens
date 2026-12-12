@@ -2,7 +2,7 @@
 const api = require('./_build/js/release/build/bridge/bridge.js')
 const input = require('node:readline').createInterface({input:process.stdin, crlfDelay:Infinity})
 const flag = process.argv[2]
-if (flag && flag !== '--check') {
+if (process.argv.length !== 2 && (process.argv.length !== 3 || flag !== '--check')) {
   console.error("usage: node cli.cjs [--check]"); process.exit(2)
 }
 let seen = false
