@@ -35,6 +35,8 @@ pub struct Report {
   examples_after : Array[String]
   shadow_before : Array[Int32]
   shadow_after : Array[Int32]
+  blockers_before : Array[Array[Int32]]
+  blockers_after : Array[Array[Int32]]
   deletion_before : Array[String]
   deletion_after : Array[String]
   states : Int32

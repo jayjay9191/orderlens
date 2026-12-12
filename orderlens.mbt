@@ -32,6 +32,8 @@ pub struct Report {
   examples_after : Array[String]
   shadow_before : Array[Int32]
   shadow_after : Array[Int32]
+  blockers_before : Array[Array[Int32]]
+  blockers_after : Array[Array[Int32]]
   deletion_before : Array[String]
   deletion_after : Array[String]
   states : Int32
@@ -238,6 +240,8 @@ pub fn compare(
     examples_after: [],
     shadow_before: [],
     shadow_after: [],
+    blockers_before: [],
+    blockers_after: [],
     deletion_before: [],
     deletion_after: [],
     states: 0,
@@ -255,6 +259,7 @@ pub fn compare(
   visited[root] = true
   let reached = Array::make(count, "")
   let deletion = Array::make(count, "")
+  let blocks = Array::makei(count, _ => Array::make(count, false))
   let mut result = { ..blank, status: "equivalent", }
   let mut added = ""
   let mut removed = ""
@@ -266,6 +271,15 @@ pub fn compare(
     let state = nodes[head].state
     if !state.boundary {
       let (a, b, alt_a, alt_b) = p.winners(state.active, split)
+      // Collect actual preceding winners, not merely intersecting rules.
+      for pos in state.active {
+        if p.code[pos] is End(id) {
+          let winner = if id < split { a } else { b }
+          if winner != id {
+            blocks[id][winner] = true
+          }
+        }
+      }
       if a >= 0 && reached[a] == "" {
         reached[a] = trace(nodes, head)
       }
@@ -349,6 +363,18 @@ pub fn compare(
     return { ..blank, status: "limit", states: nodes.length(), }
   }
   for i in 0..<count {
+    let earlier = []
+    let base = if i < split { 0 } else { split }
+    for k in base..<i {
+      if blocks[i][k] {
+        earlier.push(k - base)
+      }
+    }
+    if i < split {
+      result.blockers_before.push(earlier)
+    } else {
+      result.blockers_after.push(earlier)
+    }
     if reached[i] == "" {
       if i < split {
         result.shadow_before.push(i)

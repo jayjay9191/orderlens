@@ -130,3 +130,13 @@ test "individual deletion has a shortest witness independent of reachability" {
   assert_eq(@orderlens.compare(["+a", "+a"], []).deletion_before, ["", ""])
   assert_eq(@orderlens.compare(["+a", "+b"], [], budget=2).deletion_before, [])
 }
+
+///|
+test "blockers distinguish joint coverage, partial overlap and impossible paths" {
+  let r = @orderlens.compare(["+a", "+a", "-a*"], ["-a", "+a?*", "+a*", "+/b"])
+  assert_eq(r.blockers_before, [[], [0], [0]])
+  assert_eq(r.blockers_after, [[], [], [0, 1], []])
+  assert_eq(r.shadow_after, [2, 3])
+  assert_eq(r.shadow_before, [1])
+  assert_eq(@orderlens.compare(["+a", "+b"], [], budget=2).blockers_before, [])
+}
