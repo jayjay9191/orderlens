@@ -26,6 +26,7 @@ jobs:
       - run: node demo/build.cjs
       - run: python verify.py
       - run: moon package
+      - run: python field.py --archive _build/publish/*.zip
       - name: Verify extracted package outside checkout
         shell: bash
         env:
@@ -43,6 +44,23 @@ jobs:
           python field.py
           node cli.cjs < example.jsonl
           test -s demo.html
+      - name: Exercise the offline demo in Chrome
+        shell: bash
+        run: |
+          set -eo pipefail
+          tmp="$(mktemp -d)"
+          cp demo.html "$tmp/test.html"
+          cat >> "$tmp/test.html" <<'HTML'
+          <script>
+          if (document.getElementById('path').textContent !== 'build/a') throw Error('initial example')
+          document.querySelectorAll('nav button')[4].click()
+          if (!document.getElementById('fixtures').textContent.includes('单删不改变结果')) throw Error('deletion')
+          if (document.getElementById('save').disabled) throw Error('no export')
+          document.body.setAttribute('data-verified','yes')
+          </script>
+          HTML
+          google-chrome --headless --user-data-dir="$tmp/profile" --dump-dom "file://$tmp/test.html" > "$tmp/output"
+          grep -q '<body data-verified="yes"' "$tmp/output"
       - uses: actions/upload-artifact@v4
         with:
           name: orderlens-offline
