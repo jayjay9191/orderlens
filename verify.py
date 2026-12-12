@@ -81,7 +81,8 @@ filters = [f"+**/{i}/*.mbt" for i in range(30)]
 files = [f"project/long/hierarchical/prefix/packages/17/module{i}.mbt" for i in range(16000)]
 test = subprocess.run(["node","cli.cjs","--manifest"],input=json.dumps(dict(before=filters,after=[],paths=files)),
                       text=True,capture_output=True,check=True)
-assert json.loads(test.stdout)==dict(added=[],removed=files,unchanged=0)
+assert json.loads(test.stdout)==dict(added=[],removed=files,unchanged=0,
+    deletion_counts_before=[16000 if i==17 else 0 for i in range(30)],deletion_counts_after=[])
 print("PASS shared prefixes, 16000 files and 30 filters")
 
 for paths in [["a","a//b"],["/root"],["file name"],["a/"],["ok","x"*4097]]:

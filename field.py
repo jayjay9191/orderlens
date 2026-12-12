@@ -35,6 +35,9 @@ for repo,sha in repos.items():
     assert len(rows)==len(pairs)
     for (a,b),r in zip(pairs,rows):
         old,new=selected(a,paths),selected(b,paths)
+        for side,rules,base in [("before",a,old),("after",b,new)]:
+            counts=[len(base ^ selected(rules[:k]+rules[k+1:],paths)) for k in range(len(rules))]
+            assert counts==r["deletion_counts_"+side],(repo,rules,counts,r)
         added,removed = new-old,old-new
         assert r["added"]==[p for p in paths if p in added]
         assert r["removed"]==[p for p in paths if p in removed]

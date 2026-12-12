@@ -4,6 +4,8 @@ pub struct Manifest {
   added : Array[String]
   removed : Array[String]
   unchanged : Int32
+  deletion_counts_before : Array[Int32]
+  deletion_counts_after : Array[Int32]
 }
 
 ///|
@@ -25,6 +27,9 @@ pub fn audit(
   let states = [start]
   let edges : Map[(Int32, Char), Int32] = Map([])
   let mut stored = start.length()
+  let decisions : Map[Int32, (Int32, Int32, Int32, Int32)] = Map([])
+  let deletion_counts_before = Array::make(before.length(), 0)
+  let deletion_counts_after = Array::make(after.length(), 0)
   let added = []
   let removed = []
   let mut unchanged = 0
@@ -72,9 +77,22 @@ pub fn audit(
       }
       edges[key] = state
     }
-    let (a, b, _, _) = p.winners(states[state], before.length())
+    let (a, b, alt_a, alt_b) = match decisions.get(state) {
+      Some(ids) => ids
+      None => {
+        let ids = p.winners(states[state], before.length())
+        decisions[state] = ids
+        ids
+      }
+    }
     let left = p.includes(a)
     let right = p.includes(b)
+    if a >= 0 && left != p.includes(alt_a) {
+      deletion_counts_before[a] += 1
+    }
+    if b >= 0 && right != p.includes(alt_b) {
+      deletion_counts_after[b - before.length()] += 1
+    }
     if left == right {
       unchanged += 1
     } else if left {
@@ -83,5 +101,11 @@ pub fn audit(
       added.push(path)
     }
   }
-  Some({ added, removed, unchanged, })
+  Some({
+    added,
+    removed,
+    unchanged,
+    deletion_counts_before,
+    deletion_counts_after,
+  })
 }

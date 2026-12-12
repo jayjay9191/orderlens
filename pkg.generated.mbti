@@ -19,6 +19,8 @@ pub struct Manifest {
   added : Array[String]
   removed : Array[String]
   unchanged : Int32
+  deletion_counts_before : Array[Int32]
+  deletion_counts_after : Array[Int32]
 }
 
 #derive(@debug.Debug, @json.ToJson)

@@ -140,3 +140,16 @@ test "blockers distinguish joint coverage, partial overlap and impossible paths"
   assert_eq(r.shadow_before, [1])
   assert_eq(@orderlens.compare(["+a", "+b"], [], budget=2).blockers_before, [])
 }
+
+///|
+test "per-rule impact counts respect duplicates and fallbacks on either side" {
+  let r = @orderlens.audit(["+a", "+**"], ["-a", "+**"], [
+    "a", "a", "b", "c", "x/y",
+  ]).unwrap()
+  assert_eq(r.deletion_counts_before, [0, 3])
+  assert_eq(r.deletion_counts_after, [2, 3])
+  assert_eq(r.removed, ["a", "a"])
+  assert_eq(@orderlens.audit([], ["+**"], []).unwrap().deletion_counts_after, [
+    0,
+  ])
+}
