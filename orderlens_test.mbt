@@ -345,3 +345,90 @@ test "strict inventories are validated before filtering, in either order" {
   assert_eq(r.unchanged, 1)
   assert_eq(@orderlens.audit([], [], ["a", "a"]).unwrap().unchanged, 2)
 }
+
+///|
+test "file witnesses can be replayed; dot segments never hide real changes" {
+  for pattern in ["+.", "+..", "+./src", "+a/./b", "+**/../**", "+**/.."] {
+    let report = @orderlens.compare([], [pattern], tree_domain=true)
+    assert_eq(report.status, "equivalent")
+    assert_eq(report.shadow_after, [0])
+    assert_eq(report.keep_after, [""])
+    assert_eq(report.rollback.unwrap().forced, [])
+    assert_eq(report.basis, Some([]))
+  }
+  assert_eq(@orderlens.compare([], ["+.*"]).added, ".")
+  for
+    (pattern, n) in [
+      ("+.*", 2),
+      ("+..*", 3),
+      ("+...", 3),
+      ("+a/.*", 4),
+      ("+src/.git/**", 10),
+    ] {
+    let report = @orderlens.compare([], [pattern], tree_domain=true)
+    assert_eq(report.added.length(), n)
+    guard @orderlens.audit_tree([], [pattern], [report.added]) is Ok(real) else {
+      fail(pattern)
+    }
+    assert_eq(real.added, [report.added])
+    assert_eq(report.rollback.unwrap().witnesses, [report.added])
+  }
+}
+
+///|
+test "file search separates dot from the remaining ordinary characters" {
+  // Dot sorts before the remaining ordinary choices. Splitting it
+  // out is necessary to find a usable one-character name.
+  let all = "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_"
+  let before = all.to_array().map(c => "+" + c.to_string())
+  let report = @orderlens.compare(before, ["+?"], tree_domain=true)
+  assert_eq(report.added, "-")
+  assert_eq(report.status, "different")
+  assert_eq(@orderlens.compare(before, ["+?"]).added, ".")
+  let capped = @orderlens.compare([], ["+.*"], tree_domain=true, budget=2)
+  assert_eq(capped.status, "limit")
+  assert_true(capped.rollback is None)
+}
+
+///|
+test "duplicate patterns share transitions, never priority or polarity" {
+  let allow = "+**a?????????????"
+  let deny = "-**a?????????????"
+  let a = [deny] + Array::make(31, allow)
+  let b = Array::make(32, allow)
+  let r = @orderlens.compare(a, b, tree_domain=true)
+  assert_eq(r.status, "different")
+  assert_eq(r.witness.length(), 14)
+  assert_eq((r.before, r.after), (0, 0))
+  assert_eq(r.blockers_before[31], [0])
+  assert_eq(r.blockers_after[31], [0])
+  assert_eq(r.rollback.unwrap().forced.length(), 32)
+  assert_eq(r.basis.unwrap(), [r.witness])
+  assert_eq(r.deletion_before[0], r.witness)
+  assert_eq(r.deletion_after[0], "")
+  assert_true(r.optimal_before && r.optimal_after)
+  let m = @orderlens.audit(a, b, [r.witness]).unwrap()
+  assert_eq(m.deletion_counts_before[0], 1)
+  assert_eq(m.deletion_counts_after[0], 0)
+  let left = @orderlens.compare(a + b, [], tree_domain=true)
+  assert_eq(left.status, "equivalent")
+  assert_eq(left.blockers_before[63], [0])
+}
+
+///|
+test "partition names use literal percent and equals without URI decoding" {
+  let old = ["-**/kind=*%*/*.parquet", "+**.parquet"]
+  let new = ["+**.parquet"]
+  let paths = [
+    "data/kind=100%25/item.parquet", "data/kind=%2F/item.parquet", "data/kind=abc/item.parquet",
+    "data/kind=/item.parquet",
+  ]
+  guard @orderlens.audit_tree(old, new, paths) is Ok(delta) else {
+    fail("partition inventory must be accepted")
+  }
+  assert_eq(delta.added, paths[:2].to_owned())
+  assert_eq(delta.unchanged, 2)
+  let report = @orderlens.compare(old, new, tree_domain=true)
+  assert_eq(report.added, "a/kind=%/.parquet")
+  assert_eq(report.removed, "")
+}

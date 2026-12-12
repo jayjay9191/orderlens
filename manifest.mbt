@@ -11,6 +11,9 @@ pub struct Manifest {
 }
 
 ///|
+const MAX_PATH : Int32 = 4096
+
+///|
 /// Compare concrete files in input order. Reject unsupported paths instead of
 /// omitting them. This is a finite inventory, not a proof of equivalence.
 pub fn audit(
@@ -22,6 +25,7 @@ pub fn audit(
     return None
   }
   guard compile(before + after) is Some(p) else { return None }
+  let left = before_bits(before.length())
   let start = p.initial()
   // Lazy DFA. Intern immutable position vectors and cache only traversed edges.
   let ids : Map[Array[Int32], Int32] = Map([])
@@ -40,12 +44,12 @@ pub fn audit(
   })
   // The last validated path is ASCII. Reuse its DFA state at each shared
   // prefix without sorting, so duplicates and input order are preserved.
-  let prefix_states = Array::make(4097, 0)
+  let prefix_states = Array::make(MAX_PATH + 1, 0)
   let mut previous = ""
   let mut work = 0
   for path in paths {
     if path.is_empty() ||
-      path.length() > 4096 ||
+      path.length() > MAX_PATH ||
       path.has_prefix("/") ||
       path.has_suffix("/") ||
       path.contains("//") {
@@ -102,7 +106,7 @@ pub fn audit(
     let (a, b, alt_a, alt_b) = match decisions.get(state) {
       Some(ids) => ids
       None => {
-        let ids = p.winners(states[state], before.length())
+        let ids = winners(p.matches(states[state]), left)
         decisions[state] = ids
         ids
       }

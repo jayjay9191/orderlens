@@ -164,16 +164,15 @@ fn Program::minimize(
 fn regression_basis(
   nodes : Array[Node],
   signatures : Map[UInt64, Int32],
+  order : Array[UInt64],
 ) -> Array[String]? {
   if signatures.length() > 256 {
     return None
   }
-  let order = signatures.values().to_array()
-  order.sort()
   let paths = []
-  for node in order {
-    let path = trace(nodes, node)
-    if path.length() > 4096 {
+  for mask in order {
+    let path = trace(nodes, signatures[mask])
+    if path.length() > MAX_PATH {
       return None
     }
     paths.push(path)

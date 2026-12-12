@@ -394,3 +394,32 @@ with tempfile.TemporaryDirectory() as tmp:
     job=subprocess.run([sys.executable,"check_zip.py",str(policy),str(z)],capture_output=True)
     assert job.returncode==2
 print("PASS file-tree validation through ZIP checker")
+
+# Independent file-domain shortest lengths. With only a and dot as literals,
+# b represents every other allowed segment character. An explicit two-letter
+# alphabet plus dot and slash is enough for these bounded comparisons.
+strict_paths=["".join(cs) for n in range(1,7) for cs in product("ab./",repeat=n)
+              if not set("".join(cs).split("/")).intersection({"",".",".."})]
+atoms=[".", "..", "...", ".*", "..*", "?", "*", "**", "a", "a/.", "a/..",
+       "a/.*", "*/..", "**/.", "**/.*", "*./a", "a/../a", "**/../**", "a/**"]
+pairs=[dict(before=["+"+a],after=["+"+b]) for a,b in product(atoms,repeat=2)]
+matches={p:{x for x in strict_paths if compile_rule("+"+p)(x)} for p in atoms}
+replay=[]
+for req,r in zip(pairs,batch(["--tree-domain"],pairs)):
+    a,b=(matches[req[side][0][1:]] for side in ("before","after"))
+    for key,expected in [("added",b-a),("removed",a-b),("witness",a^b)]:
+        path=r[key]
+        if expected:
+            assert path in expected and len(path)==min(map(len,expected)),(req,key,path)
+        else:
+            assert not path or len(path)>6,(req,key,path)
+    assert r["status"] in ("different","equivalent")
+    for path in r["basis"]:
+        replay.append(dict(**req,paths=[path]))
+proc=subprocess.run(["node","cli.cjs","--check-tree"],text=True,capture_output=True,
+                    input="\n".join(map(json.dumps,replay)))
+assert proc.returncode==1 and len(proc.stdout.splitlines())==len(replay)
+for opts in [["--tree-domain","--check-tree"],["--tree-domain","--tree-domain"]]:
+    assert subprocess.run(["node","cli.cjs",*opts],input=json.dumps(pairs[0]),
+                          text=True,capture_output=True).returncode==2
+print("PASS",len(pairs),"file-domain comparisons and",len(replay),"single-file replays")

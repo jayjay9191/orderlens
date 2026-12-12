@@ -6,7 +6,7 @@ priv enum Token {
   One
   Star
   Tree
-  End(Int32)
+  End(UInt64)
 }
 
 ///|
@@ -71,13 +71,14 @@ pub struct Report {
 }
 
 ///|
-let alphabet = "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ._-"
+let alphabet = "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ._-=%"
 
 ///|
 fn compile(rules : Array[String]) -> Program? {
   let code : Array[Token] = []
   let starts = []
   let actions = []
+  let ends : Map[String, Int32] = Map([])
   let allowed = alphabet.to_array()
   for id, rule in rules {
     if rule.length() < 2 || rule.length() > 129 {
@@ -88,6 +89,14 @@ fn compile(rules : Array[String]) -> Program? {
       return None
     }
     actions.push(chars[0] == '+')
+    // Share the pattern, never the decision. An accepting position votes
+    // for every original row on both sides, including opposite actions.
+    let pattern = rule[1:].to_owned()
+    let bit = 1UL << id
+    if ends.get(pattern) is Some(k) && code[k] is End(mask) {
+      code[k] = End(mask | bit)
+      continue
+    }
     starts.push(code.length())
     let mut i = 1
     while i < chars.length() {
@@ -112,7 +121,8 @@ fn compile(rules : Array[String]) -> Program? {
       }
       i += 1
     }
-    code.push(End(id))
+    ends[pattern] = code.length()
+    code.push(End(bit))
   }
   Some({ code, starts, actions, })
 }
@@ -120,7 +130,11 @@ fn compile(rules : Array[String]) -> Program? {
 ///|
 /// Split only on literals active here. Wildcards cannot distinguish the
 /// remaining segment characters, and only Tree can consume a separator.
-fn Program::symbols(self : Program, active : Array[Int32]) -> Array[Char] {
+fn Program::symbols(
+  self : Program,
+  active : Array[Int32],
+  split_dot : Bool,
+) -> Array[Char] {
   let literals = Array::make(128, false)
   let mut any = false
   let mut slash = false
@@ -135,6 +149,11 @@ fn Program::symbols(self : Program, active : Array[Int32]) -> Array[Char] {
       }
       End(_) => ()
     }
+  }
+  // A dot at the start of a segment or just after one dot changes the
+  // path grammar even if none of the active rules has a literal dot.
+  if split_dot && any {
+    literals['.'.to_int()] = true
   }
   let out = []
   for c in alphabet {
@@ -186,9 +205,18 @@ fn Program::step(
 
 ///|
 #derive(Hash, Eq)
+priv enum Segment {
+  Start
+  Dot
+  DotDot
+  Name
+}
+
+///|
+#derive(Hash, Eq)
 priv struct State {
   active : Array[Int32]
-  boundary : Bool
+  segment : Segment
 }
 
 ///|
@@ -196,6 +224,7 @@ priv struct Node {
   state : State
   parent : Int32
   via : Char
+  depth : Int32
 }
 
 ///|
@@ -211,32 +240,38 @@ fn trace(nodes : Array[Node], index : Int32) -> String {
 }
 
 ///|
-fn Program::winners(
-  self : Program,
-  active : Array[Int32],
-  split : Int32,
-  selected? : Array[Bool],
-) -> (Int32, Int32, Int32, Int32) {
-  let mut a = -1
-  let mut b = -1
-  let mut alt_a = -1
-  let mut alt_b = -1
+fn Program::matches(self : Program, active : Array[Int32]) -> UInt64 {
+  let mut mask = 0UL
   for pos in active {
-    if self.code[pos] is End(id) {
-      if selected is Some(mask) && !mask[id] {
-        continue
-      }
-      if id < split && a < 0 {
-        a = id
-      } else if id < split && alt_a < 0 {
-        alt_a = id
-      } else if id >= split && b < 0 {
-        b = id
-      } else if id >= split && alt_b < 0 {
-        alt_b = id
-      }
+    if self.code[pos] is End(bits) {
+      mask = mask | bits
     }
   }
+  mask
+}
+
+///|
+fn before_bits(split : Int32) -> UInt64 {
+  if split == 64 {
+    0UL.lnot()
+  } else {
+    (1UL << split) - 1UL
+  }
+}
+
+///|
+fn first_two(bits : UInt64) -> (Int32, Int32) {
+  if bits == 0UL {
+    return (-1, -1)
+  }
+  let rest = bits & (bits - 1UL)
+  (bits.ctz(), if rest == 0UL { -1 } else { rest.ctz() })
+}
+
+///|
+fn winners(mask : UInt64, left : UInt64) -> (Int32, Int32, Int32, Int32) {
+  let (a, alt_a) = first_two(mask & left)
+  let (b, alt_b) = first_two(mask & left.lnot())
   (a, b, alt_a, alt_b)
 }
 
@@ -256,12 +291,15 @@ fn Program::initial(self : Program) -> Array[Int32] {
 
 ///|
 /// Compare ordered filters on nonempty relative paths without empty segments.
+/// With tree_domain, restrict every proof to single files accepted by
+/// audit_tree (no . or .. segment, at most 4096 ASCII characters).
 /// "limit" is inconclusive, never a proof. Shadow lists require full exploration.
 pub fn compare(
   before : Array[String],
   after : Array[String],
   budget~ : Int32 = 20000,
   reduction_budget~ : Int32 = 500000,
+  tree_domain~ : Bool = false,
 ) -> Report {
   let blank : Report = {
     status: "invalid",
@@ -301,13 +339,15 @@ pub fn compare(
   }
   guard compile(before + after) is Some(p) else { return blank }
   let start = p.initial()
-  let root = { active: start, boundary: true, }
-  let nodes : Array[Node] = [{ state: root, parent: -1, via: '/', }]
+  let root = { active: start, segment: Start, }
+  let nodes : Array[Node] = [{ state: root, parent: -1, via: '/', depth: 0, }]
   let visited : Map[State, Bool] = Map([])
   visited[root] = true
   let reached = Array::make(count, "")
   let deletion = Array::make(count, "")
-  let won : Array[Array[Int32]] = Array::makei(count, _ => [])
+  let left_bits = before_bits(split)
+  let order = []
+  let won : Array[Array[UInt64]] = Array::makei(count, _ => [])
   let signatures : Map[UInt64, Int32] = Map([])
   let blocks = Array::makei(count, _ => Array::make(count, false))
   let mut result = { ..blank, status: "equivalent", }
@@ -319,28 +359,27 @@ pub fn compare(
   let mut truncated = false
   while head < nodes.length() {
     let state = nodes[head].state
-    if !state.boundary {
-      let (a, b, alt_a, alt_b) = p.winners(state.active, split)
-      // Include shadowed matches. The first BFS representative of a mask
-      // suffices for all reorderings and subsequences of these patterns.
-      let mut mask = 0UL
-      for pos in state.active {
-        if p.code[pos] is End(id) {
-          mask = mask | (1UL << id)
-          let winner = if id < split { a } else { b }
-          if winner != id {
-            blocks[id][winner] = true
-          }
+    // For an identical set of matching rows, all winners, fallbacks and
+    // deletion outcomes coincide. Only its first BFS path can be shortest.
+    let mask = if state.segment == Name { p.matches(state.active) } else { 0UL }
+    if mask != 0UL && !signatures.contains(mask) {
+      signatures[mask] = head
+      order.push(mask)
+      let (a, b, alt_a, alt_b) = winners(mask, left_bits)
+      let mut remaining = mask
+      while remaining != 0UL {
+        let id = remaining.ctz()
+        let winner = if id < split { a } else { b }
+        if winner != id {
+          blocks[id][winner] = true
         }
-      }
-      if mask != 0UL && !signatures.contains(mask) {
-        signatures[mask] = head
+        remaining = remaining & (remaining - 1UL)
       }
       if a >= 0 {
-        won[a].push(head)
+        won[a].push(mask & left_bits)
       }
       if b >= 0 {
-        won[b].push(head)
+        won[b].push(mask & left_bits.lnot())
       }
       if a >= 0 && reached[a] == "" {
         reached[a] = trace(nodes, head)
@@ -383,11 +422,16 @@ pub fn compare(
       }
     }
     // The queue still contains a BFS prefix, including any earlier witnesses.
-    if truncated {
+    // BFS first visits a state at minimum depth. Any later visit has
+    // no more room for suffixes, so depth need not enter the state key.
+    if truncated || (tree_domain && nodes[head].depth == MAX_PATH) {
       head += 1
       continue
     }
-    let symbols = p.symbols(state.active)
+    let symbols = p.symbols(
+      state.active,
+      tree_domain && state.segment is (Start | Dot),
+    )
     work += (symbols.length() + 1) * state.active.length()
     if work > 12000000 {
       truncated = true
@@ -395,14 +439,25 @@ pub fn compare(
       continue
     }
     for c in symbols {
-      if c == '/' && state.boundary {
-        continue
+      let segment = if c == '/' {
+        if state.segment != Name {
+          continue
+        }
+        Start
+      } else if tree_domain && c == '.' {
+        match state.segment {
+          Start => Dot
+          Dot => DotDot
+          DotDot | Name => Name
+        }
+      } else {
+        Name
       }
       let next = p.step(state.active, c)
       if next.is_empty() {
         continue
       }
-      let key = { active: next, boundary: c == '/', }
+      let key = { active: next, segment, }
       if !visited.contains(key) {
         stored += next.length()
         if stored > 1500000 || nodes.length() >= budget {
@@ -410,7 +465,12 @@ pub fn compare(
           break
         }
         visited[key] = true
-        nodes.push({ state: key, parent: head, via: c, })
+        nodes.push({
+          state: key,
+          parent: head,
+          via: c,
+          depth: nodes[head].depth + 1,
+        })
       }
     }
     head += 1
@@ -423,20 +483,16 @@ pub fn compare(
   }
   // Work backwards. For each original winner, the retained suffix is final.
   // A mismatch requires this rule, and no earlier rule matches its witness.
-  // Each node is examined at most once per side, in BFS order within a bucket.
+  // Each signature is examined at most once per side.
   let chosen = Array::make(count, false)
+  let mut suffix = 0UL
   for i = count - 1; i >= 0; i = i - 1 {
-    let end = if i < split { split } else { count }
-    for node in won[i] {
-      let mut fallback = false
-      for pos in nodes[node].state.active {
-        if p.code[pos] is End(k) && k > i && k < end && chosen[k] {
-          fallback = p.includes(k)
-          break
-        }
-      }
-      if fallback != p.includes(i) {
+    for mask in won[i] {
+      let rest = mask & suffix
+      let fallback = rest != 0UL && p.actions[rest.ctz()]
+      if fallback != p.actions[i] {
         chosen[i] = true
+        suffix = suffix | (1UL << i)
         break
       }
     }
@@ -448,17 +504,17 @@ pub fn compare(
     signatures, chosen, split, count, reduction_budget,
   )
   // Dropping a prefix can expose a shorter witness for a retained rule.
-  // Replay the existing BFS with only retained terminals enabled.
+  // Replay the distinct signatures in BFS order with retained rows only.
   let keep = Array::make(count, "")
-  for index, node in nodes {
-    if node.state.boundary {
-      continue
+  let mut selected = 0UL
+  for i, kept in chosen {
+    if kept {
+      selected = selected | (1UL << i)
     }
-    let (a, b, alt_a, alt_b) = p.winners(
-      node.state.active,
-      split,
-      selected=chosen,
-    )
+  }
+  for mask in order {
+    let index = signatures[mask]
+    let (a, b, alt_a, alt_b) = winners(mask & selected, left_bits)
     if a >= 0 && keep[a] == "" && p.includes(a) != p.includes(alt_a) {
       keep[a] = trace(nodes, index)
     }
@@ -491,7 +547,7 @@ pub fn compare(
     ..result,
     states: nodes.length(),
     cover: minimum_cover(result.changes, split, after.length()),
-    basis: regression_basis(nodes, signatures),
+    basis: regression_basis(nodes, signatures, order),
     rollback: Some(p.rollback(nodes, signatures, split)),
     optimal_before,
     optimal_after,

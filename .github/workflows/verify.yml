@@ -40,7 +40,7 @@ jobs:
           dest="$(mktemp -d)"
           unzip -q _build/publish/*.zip -d "$dest"
           cd "$dest"
-          moon run cmd/main
+          moon run cmd/main | python -c 'import sys,json; r=json.load(sys.stdin); assert r["status"]=="different" and r["added"]=="build/a"'
           moon test --target wasm,wasm-gc,js,native --release
           moon build --target js --release
           node demo/build.cjs
@@ -97,6 +97,15 @@ jobs:
           if (!document.querySelector('#rollback').textContent.includes('已重新验证等价')) throw Error('rollback')
           setText('b','+**')
           if (document.getElementById('recheck') || !document.querySelector('#rollback').textContent.includes('无法恢复')) throw Error('impossible repair')
+          press(10)
+          const shortest = () => document.getElementById('path').textContent
+          if (shortest() !== 'src/.a') throw Error('unusable file witness')
+          document.getElementById('strict').click()
+          setText('a','')
+          if (shortest() !== 'src/.') throw Error('plain comparison')
+          document.getElementById('strict').click()
+          setText('b','+**/../**')
+          if (shortest() !== '纳入结果一致') throw Error('phantom change')
           document.body.setAttribute('data-verified','yes')
           </script>
           HTML

@@ -1,17 +1,21 @@
 // One request per JSON line. Run moon build --target js --release first.
 const api = require('./_build/js/release/build/bridge/bridge.js')
 const input = require('node:readline').createInterface({input:process.stdin, crlfDelay:Infinity})
-const flag = process.argv[2]
+const flags = process.argv.slice(2)
+const strict = flags.includes('--tree-domain')
+if (strict) flags.splice(flags.indexOf('--tree-domain'), 1)
+const flag = flags[0]
 const tree = flag === '--check-tree'
 const inventory = tree || flag === '--manifest' || flag === '--check-manifest'
-if (process.argv.length !== 2 && (process.argv.length !== 3 || !inventory && !['--check','--no-expand'].includes(flag))) {
-  console.error("usage: node cli.cjs [--check|--no-expand|--manifest|--check-manifest|--check-tree]"); process.exit(2)
+if (flags.length > 1 || strict && inventory || flags.length && !inventory && !['--check','--no-expand'].includes(flag)) {
+  console.error("usage: node cli.cjs [--tree-domain] [--check|--no-expand] or node cli.cjs --manifest|--check-manifest|--check-tree"); process.exit(2)
 }
+const analyze = tree ? api.tree : inventory ? api.manifest : strict ? api.compare_tree : api.run
 let seen = false
 input.on('line', line => {
   if (!line.trim()) return
   seen = true
-  const output = tree ? api.tree(line) : inventory ? api.manifest(line) : api.run(line)
+  const output = analyze(line)
   console.log(output)
   const report = JSON.parse(output)
   if (inventory) {

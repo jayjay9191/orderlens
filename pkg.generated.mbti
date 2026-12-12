@@ -11,7 +11,7 @@ pub fn audit(Array[String], Array[String], Array[String]) -> Manifest?
 
 pub fn audit_tree(Array[String], Array[String], Array[String]) -> Result[Manifest, TreeProblem]
 
-pub fn compare(Array[String], Array[String], budget? : Int32, reduction_budget? : Int32) -> Report
+pub fn compare(Array[String], Array[String], budget? : Int32, reduction_budget? : Int32, tree_domain? : Bool) -> Report
 
 // Errors
 

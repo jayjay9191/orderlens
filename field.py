@@ -3,6 +3,8 @@ import json, re, subprocess, sys, zipfile
 from pathlib import Path
 
 repos = {
+    "Luna-Flow/floating":"d1903472292066315c8f77b628cb76103e361d5b",
+    "ihb2032/MoonFrame":"95ab4c322b5b0dd880621f1cecd744da0247098d",
     "moonbitlang/core":"f736627fa0d19fb2e91a69995220095c75ee1490",
     "psf/requests":"76dfda3dbbe33933fa68700320ad889a3b97aa6a",
     "moonbitlang/Hackathon2026":"7d21879969c2b321d3f5deb37d631028272ef935",
@@ -13,6 +15,7 @@ pairs = [
     (["+**.md"],["+**.py","+**.tsx"]),
     (["-**.png","+**"],["-**.jpg","+**"]),
     (["+**"],["+?**"]),
+    (["-**/kind=*%*/*.parquet","+**.parquet"],["+**.parquet"]),
 ]
 def selected(rules,paths):
     checks = []
@@ -76,7 +79,7 @@ for repo,sha in repos.items():
     data = (Path(sys.argv[1],repo.split("/")[1]+"-tree.json").read_bytes()
             if len(sys.argv)>1 else subprocess.check_output(["gh","api",f"repos/{repo}/git/trees/{sha}?recursive=1"]))
     tree=json.loads(data)
-    assert not tree["truncated"]
+    assert tree["sha"]==sha and not tree["truncated"]
     paths=[r["path"] for r in tree["tree"] if r["type"]=="blob"]
     assert paths
     text="".join(json.dumps(dict(before=a,after=b,paths=paths))+"\n" for a,b in pairs)
@@ -92,7 +95,7 @@ for repo,sha in repos.items():
     # against concrete paths, including those absent from the tiny model.
     expanded = [rules + rules + ["-**"] for rules in policies]
     requests = "".join(json.dumps(dict(before=rules,after=[]))+"\n" for rules in expanded)
-    reports = subprocess.run(["node","cli.cjs"],input=requests,text=True,capture_output=True,check=True)
+    reports = subprocess.run(["node","cli.cjs","--tree-domain"],input=requests,text=True,capture_output=True,check=True)
     plans = list(map(json.loads,reports.stdout.splitlines()))
     assert len(plans)==len(expanded)
     for rules,report in zip(expanded,plans):

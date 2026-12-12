@@ -55,3 +55,21 @@ test "quickstart tree conflict before filtering" {
   assert_eq(r.added, ["assets.0", "assets/logo.svg"])
 }
 ```
+
+## 隐藏文件和点段
+
+在发布文件范围内比较两个规则，得到可直接放入树清单的例子。旧规则误写成了仅能匹配单点段的模式。它不会选中任何实际文件。
+
+```mbt check
+///|
+test "quickstart replay a hidden file" {
+  let old = ["+src/."]
+  let new = ["+src/.*"]
+  let report = @orderlens.compare(old, new, tree_domain=true)
+  assert_eq(report.added, "src/.a")
+  guard @orderlens.audit_tree(old, new, [report.added]) is Ok(diff) else {
+    fail("invalid witness")
+  }
+  assert_eq(diff.added, ["src/.a"])
+}
+```

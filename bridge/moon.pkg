@@ -4,5 +4,10 @@ import {
 }
 
 options(
-  link: { "js": { "exports": [ "run", "manifest", "tree" ], "format": "cjs" } },
+  link: {
+    "js": {
+      "exports": [ "run", "compare_tree", "manifest", "tree" ],
+      "format": "cjs",
+    },
+  },
 )

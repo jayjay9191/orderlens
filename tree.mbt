@@ -22,7 +22,7 @@ pub fn audit_tree(
   let keys = []
   let mut total = 0
   for i, path in entries {
-    if path.is_empty() || path.length() > 4096 {
+    if path.is_empty() || path.length() > MAX_PATH {
       return Err({ error: "path", row: i, other: -1, })
     }
     total += path.length()

@@ -16,9 +16,19 @@ fn[T : @json.FromJson] decode(input : String, count : Int32) -> T? {
 
 ///|
 pub fn run(input : String) -> String {
+  compare_input(input, false)
+}
+
+///|
+pub fn compare_tree(input : String) -> String {
+  compare_input(input, true)
+}
+
+///|
+fn compare_input(input : String, tree_domain : Bool) -> String {
   let request : Input? = decode(input, 2)
   guard request is Some(req) else { return "null" }
-  @json.to_json(@lib.compare(req.before, req.after)).stringify()
+  @json.to_json(@lib.compare(req.before, req.after, tree_domain~)).stringify()
 }
 
 ///|
