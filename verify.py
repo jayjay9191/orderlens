@@ -109,3 +109,15 @@ for t,line in zip(tiny,rows):
             assert r["blockers_"+side][k]==blockers,(seq,k,r)
             assert len(r["deletion_"+side][k])==min(map(len,flips),default=0),(seq,k,r)
 print("PASS exact finite model", len(tiny)*2*3, "single-rule deletions and blocker sets")
+
+# A contraction alone passes. An incomplete contraction cannot prove safety.
+wide = ["+**a"+"?"*14]
+for old,new,code in [(["+**"],["+src/**"],0),([],[],0),(["+x"],["+y"],1),
+                     (wide,[],2),([],wide,1),(["+***"],[],2)]:
+    data = json.dumps(dict(before=old,after=new))
+    p = subprocess.run(["node","cli.cjs","--no-expand"],input=data,text=True,capture_output=True)
+    assert p.returncode==code,(data,p)
+for rows in [("{}",'{"before":[],"after":["+a"]}'),('{"before":[],"after":["+a"]}',"{}")]:
+    p=subprocess.run(["node","cli.cjs","--no-expand"],input="\n".join(rows),text=True,capture_output=True)
+    assert p.returncode==2
+print("PASS 8 no-expansion CI checks including both cutoffs and mixed batches")
