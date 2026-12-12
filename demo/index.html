@@ -3,18 +3,24 @@
 textarea{resize:vertical;display:block;width:100%;padding:12px 16px;margin-top:12px;min-height:125px;border-radius:8px;background:#f6f7fa;border:0;font-size:18px;line-height:1.7;letter-spacing:.4px}label{font-weight:700}section strong{color:var(--accent)}#fixtures{border-top:1px solid var(--line);margin-top:15px;padding-top:12px;overflow-wrap:anywhere}.test{display:flex;justify-content:space-between;gap:12px;padding:4px 0;font-size:14px}.dead{color:var(--warn)}#result{border-left:5px solid var(--accent)}.grid>*{min-width:0}</style>
 <main><header><b>OrderLens</b><small>MOONBIT　/　PATH RULES　　02</small></header>
 <h1>改了规则，哪些文件会受影响？</h1><p>按顺序匹配，首条生效。+ 纳入，- 排除，默认排除。用半角符号，每行一条。</p>
-<nav><button>打包目录误入</button><button>两条规则联合覆盖</button><button>跨层匹配</button></nav>
+<nav><button>打包目录误入</button><button>两条规则联合覆盖</button><button>跨层匹配</button><button>目录迁移</button></nav>
 <div class="grid"><section><label for="a">原规则</label><textarea id="a" spellcheck="false"></textarea></section><section><label for="b">新规则</label><textarea id="b" spellcheck="false"></textarea></section></div>
 <section id="result" aria-live="polite"><div class="line"><small id="title"></small><small id="states"></small></div>
-<div id="path" class="metric"></div><div id="info"></div><div id="fixtures" class="grid"></div></section>
+<div id="path" class="metric"></div><div id="info"></div><div id="directions" style="overflow-wrap:anywhere"></div><div id="fixtures" class="grid"></div></section>
 <div class="line"><button id="save" class="solid">导出回归样例 ↓</button><small>* 匹配单层内任意长度　? 单个非斜杠字符　** 可跨层</small></div>
-<footer>相对路径仅支持英文字母、数字、点、下划线、短横线及斜杠。斜杠按字面匹配。<span>离线计算 · 0.1.0</span></footer></main>
+<section style="margin-top:16px"><details id="manifest"><summary style="cursor:pointer">核对文件清单 · 粘贴 git ls-files 输出</summary>
+<label for="files">每行一个相对路径</label><textarea spellcheck="false" id="files">build/main.js
+lib/config.mbt
+src/parser.mbt
+README.md</textarea>
+<div id="inventory" style="overflow-wrap:anywhere;white-space:pre-wrap" aria-live="polite"></div>
+</details></section><footer>相对路径仅支持英文字母、数字、点、下划线、短横线及斜杠。斜杠按字面匹配。<span>离线计算 · 0.2.0</span></footer></main>
 <script>const $ = id => document.getElementById(id);
 const api = (()=>{const exports={}; /* CORE */
 return exports})();
 function mark(i){document.querySelectorAll('nav button').forEach((b,j)=>b.setAttribute('aria-pressed',j===i))}
 function download(data, name){const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500)}
-const presets=[['-build/**\n+**','+**\n-build/**'],['+a\n-a?*\n+a*','+a'],['+src/*.mbt','+src/**.mbt']]
+const presets=[['-build/**\n+**','+**\n-build/**'],['+a\n-a?*\n+a*','+a'],['+src/*.mbt','+src/**.mbt'],['+src/**','+lib/**']]
 function check(){
   const read=id=>$(id).value.split(/\r?\n/).filter(s=>s!=='')
   const input={before:read('a'),after:read('b')}
@@ -38,11 +44,19 @@ function check(){
     }
     $('fixtures').append(block)
   }
-  $('save').disabled=!full
-  $('save').onclick=()=>download(JSON.stringify({input,report:r},null,2),'orderlens.json')
+  $('directions').textContent=[r.added?'新增 · '+r.added:'',r.removed?'移除 · '+r.removed:''].filter(Boolean).join('　')
+  let inventory
+  if($('manifest').open){
+    inventory=JSON.parse(api.manifest(JSON.stringify({...input,paths:read('files')})))
+    $('inventory').textContent=inventory?['新增 '+inventory.added.length+'　移除 '+inventory.removed.length+'　未变化 '+inventory.unchanged,...inventory.added.slice(0,10).map(x=>'+ '+x),...inventory.removed.slice(0,10).map(x=>'- '+x),'每类最多预览 10 项，导出包含完整结果。'].join('\n'):'无法核对，请检查规则、路径字符和清单规模。'
+  }
+  $('save').disabled=!full||inventory===null
+  $('save').onclick=()=>download(JSON.stringify({input,report:r,inventory},null,2),'orderlens.json')
 }
 function preset(i){mark(i);$('a').value=presets[i][0];$('b').value=presets[i][1];check()}
 document.querySelectorAll('nav button').forEach((b,i)=>b.onclick=()=>preset(i))
 for(const id of ['a','b'])$(id).oninput=()=>{mark(-1);check()}
+$('files').oninput=check
+$('manifest').ontoggle=check
 preset(0)
 </script></html>
