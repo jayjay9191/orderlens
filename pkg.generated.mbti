@@ -20,6 +20,8 @@ pub struct Report {
   after : Int32
   before_included : Bool
   after_included : Bool
+  examples_before : Array[String]
+  examples_after : Array[String]
   shadow_before : Array[Int32]
   shadow_after : Array[Int32]
   states : Int32

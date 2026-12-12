@@ -60,3 +60,11 @@ test "witness can be longer than sampled file lists" {
   assert_eq(r.before, -1)
   assert_eq(r.after, 0)
 }
+
+///|
+test "synthesize a shortest regression fixture per reachable rule" {
+  let r = @orderlens.compare(["-a", "+a*", "+a?"], ["-**"])
+  assert_eq(r.examples_before, ["a", "aa", ""])
+  assert_eq(r.examples_after, ["a"])
+  assert_eq(r.shadow_before, [2])
+}

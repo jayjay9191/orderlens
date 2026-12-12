@@ -27,6 +27,8 @@ pub struct Report {
   after : Int32
   before_included : Bool
   after_included : Bool
+  examples_before : Array[String]
+  examples_after : Array[String]
   shadow_before : Array[Int32]
   shadow_after : Array[Int32]
   states : Int32
@@ -162,6 +164,8 @@ pub fn compare(
     after: -1,
     before_included: false,
     after_included: false,
+    examples_before: [],
+    examples_after: [],
     shadow_before: [],
     shadow_after: [],
     states: 0,
@@ -180,7 +184,7 @@ pub fn compare(
   let nodes : Array[Node] = [{ state: root, parent: -1, via: '/', }]
   let visited : Map[State, Bool] = Map([])
   visited[root] = true
-  let reached = Array::make(count, false)
+  let reached = Array::make(count, "")
   let mut result = { ..blank, status: "equivalent", }
   let mut head = 0
   let mut work = 0
@@ -201,11 +205,11 @@ pub fn compare(
           }
         }
       }
-      if a >= 0 {
-        reached[a] = true
+      if a >= 0 && reached[a] == "" {
+        reached[a] = trace(nodes, head)
       }
-      if b >= 0 {
-        reached[b] = true
+      if b >= 0 && reached[b] == "" {
+        reached[b] = trace(nodes, head)
       }
       let left = a >= 0 && p.actions[a]
       let right = b >= 0 && p.actions[b]
@@ -261,7 +265,7 @@ pub fn compare(
     return { ..blank, status: "limit", states: nodes.length(), }
   }
   for i in 0..<count {
-    if !reached[i] {
+    if reached[i] == "" {
       if i < split {
         result.shadow_before.push(i)
       } else {
@@ -269,5 +273,10 @@ pub fn compare(
       }
     }
   }
-  { ..result, states: nodes.length(), }
+  {
+    ..result,
+    states: nodes.length(),
+    examples_before: reached[:split].to_owned(),
+    examples_after: reached[split:].to_owned(),
+  }
 }
