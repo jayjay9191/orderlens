@@ -25,6 +25,7 @@ paths = ["".join(t) for n in range(1,7) for t in product("abc/", repeat=n)
 rows = subprocess.run(["node","cli.cjs"], input="".join(json.dumps(c)+"\n" for c in cases),
                       text=True, capture_output=True, check=True).stdout.splitlines()
 assert len(rows) == len(cases)
+rechecks = []
 for case, raw in zip(cases,rows):
     r = json.loads(raw)
     a,b = [[(s[0]=="+",compile_rule(s)) for s in case[key]] for key in ["before","after"]]
@@ -38,6 +39,10 @@ for case, raw in zip(cases,rows):
         assert decide(b,witness) == (r["after"],r["after_included"])
         assert r["before_included"] != r["after_included"]
     for key,filters in [("before",a),("after",b)]:
+        proof = r["keep_"+key]
+        assert len(proof) == len(filters)
+        reduced_rules = [rule for rule,x in zip(case[key],proof) if x]
+        rechecks.append(json.dumps(dict(before=case[key],after=reduced_rules)))
         deletion = r["deletion_"+key]
         assert len(deletion)==len(filters)
         for idx,x in enumerate(deletion):
@@ -64,6 +69,13 @@ for case, raw in zip(cases,rows):
             assert direction and witness and len(path)>=len(direction)>=len(witness), (case,r,path)
         for k,key in [(i,"examples_before"),(j,"examples_after")]:
             if k>=0: assert 0<len(r[key][k])<=len(path), (case,r,path)
+replayed = subprocess.run(["node","cli.cjs","--check"],input="\n".join(rechecks),
+                          text=True,capture_output=True,check=True).stdout.splitlines()
+assert len(replayed)==len(rechecks)
+for line in replayed:
+    report=json.loads(line)
+    assert report["status"]=="equivalent" and all(report["deletion_after"]),report
+print("PASS",len(replayed),"unbounded glob comparisons after joint reduction")
 print(f"PASS {len(rows)} pairs x {len(paths)} paths = {len(rows)*len(paths)} path comparisons")
 for data,code in [('{"before":[],"after":[]}',0),('{"before":["+*"],"after":[]}',1),
                   ('{"before":["+***"],"after":[]}',2),('{"before":[],"before":[],"after":[]}',2),('',2)]:
@@ -103,12 +115,27 @@ for t,line in zip(tiny,rows):
     r = json.loads(line)
     for side,seq in [("before",t),("after",t[::-1])]:
         filters = [(rule[0]=="+",compile_rule(rule)) for rule in seq]
+        # Independent greedy oracle: remove an entire row and replay every
+        # path, without the automaton, buckets or suffix optimization.
+        retained = list(range(len(filters)))
+        for k in reversed(range(len(filters))):
+            trial = [filters[j] for j in retained if j != k]
+            if all(decide(filters,x)[1] == decide(trial,x)[1] for x in universe):
+                retained.remove(k)
+        proof = r["keep_"+side]
+        assert [j for j,x in enumerate(proof) if x] == retained, (seq,proof)
+        final = [filters[j] for j in retained]
+        for j,k in enumerate(retained):
+            reduced = final[:j]+final[j+1:]
+            flips = [x for x in universe if decide(final,x)[1]!=decide(reduced,x)[1]]
+            assert proof[k] in flips and len(proof[k]) == min(map(len,flips)),(seq,proof)
         for k,(_,matches) in enumerate(filters):
             reduced = filters[:k]+filters[k+1:]
             blockers = sorted({decide(filters,x)[0] for x in universe if matches(x)}-{k})
             flips = [x for x in universe if decide(filters,x)[1]!=decide(reduced,x)[1]]
             assert r["blockers_"+side][k]==blockers,(seq,k,r)
             assert len(r["deletion_"+side][k])==min(map(len,flips),default=0),(seq,k,r)
+print("PASS",len(tiny)*2,"joint reductions and shortest retained witnesses")
 print("PASS exact finite model", len(tiny)*2*3, "single-rule deletions and blocker sets")
 
 # A contraction alone passes. An incomplete contraction cannot prove safety.

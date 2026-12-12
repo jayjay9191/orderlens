@@ -52,6 +52,20 @@ for repo,sha in repos.items():
     output=subprocess.run(["node","cli.cjs","--manifest"],input=text,text=True,capture_output=True,check=True)
     rows=list(map(json.loads,output.stdout.splitlines()))
     assert len(rows)==len(pairs)
+    policies = [rules for pair in pairs for rules in pair]
+    # Deliberate duplicate and trailing shadow. Check the whole reduction
+    # against concrete paths, including those absent from the tiny model.
+    expanded = [rules + rules + ["-**"] for rules in policies]
+    requests = "".join(json.dumps(dict(before=rules,after=[]))+"\n" for rules in expanded)
+    reports = subprocess.run(["node","cli.cjs"],input=requests,text=True,capture_output=True,check=True)
+    plans = list(map(json.loads,reports.stdout.splitlines()))
+    assert len(plans)==len(expanded)
+    for rules,report in zip(expanded,plans):
+        proof=report["keep_before"]
+        assert report["status"] in ("equivalent","different") and len(proof)==len(rules)
+        final=[rule for rule,x in zip(rules,proof) if x]
+        assert len(final)<len(rules) and selected(final,paths)==selected(rules,paths)
+    print("PASS",len(plans),"joint reductions on",repo)
     for (a,b),r in zip(pairs,rows):
         old,new=selected(a,paths),selected(b,paths)
         for side,rules,base in [("before",a,old),("after",b,new)]:

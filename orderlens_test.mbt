@@ -153,3 +153,26 @@ test "per-rule impact counts respect duplicates and fallbacks on either side" {
     0,
   ])
 }
+
+///|
+test "joint reduction keeps one duplicate and a necessary exception" {
+  let r = @orderlens.compare(["+src/**", "+src/**", "+docs/**"], [
+    "-tmp/**", "-tmp/**", "+**", "-**",
+  ])
+  assert_eq(r.keep_before, ["src/a", "", "docs/a"])
+  assert_eq(r.keep_after, ["tmp/a", "", "a", ""])
+  assert_eq(r.deletion_before, ["", "", "docs/a"])
+  let small = @orderlens.compare(["+a", "+b"], [], budget=2)
+  assert_eq(small.status, "different_partial")
+  assert_eq(small.keep_before, [])
+  assert_eq(@orderlens.compare(["+***"], []).keep_before, [])
+}
+
+///|
+test "reverse reduction uses the final suffix, not the next original match" {
+  let r = @orderlens.compare(["+a", "+?", "-b", "+b"], ["-a", "+a", "-?"])
+  assert_eq(r.keep_before, ["", "a", "", ""])
+  assert_eq(r.keep_after, ["", "", ""])
+  let shorter = @orderlens.compare(["+?", "+**"], [])
+  assert_eq(shorter.keep_before, ["", "a"])
+}

@@ -55,6 +55,8 @@ jobs:
           if (document.getElementById('path').textContent !== 'build/a') throw Error('initial example')
           document.querySelectorAll('nav button')[4].click()
           if (!document.getElementById('fixtures').textContent.includes('单删不改变结果')) throw Error('deletion')
+          const plan = document.querySelector('#plan textarea')
+          if (plan.value !== '+src/**\n+docs/**') throw Error('joint reduction')
           if (document.getElementById('save').disabled) throw Error('no export')
           document.body.setAttribute('data-verified','yes')
           </script>

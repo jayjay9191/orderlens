@@ -41,6 +41,8 @@ pub struct Report {
   blockers_after : Array[Array[Int32]]
   deletion_before : Array[String]
   deletion_after : Array[String]
+  keep_before : Array[String]
+  keep_after : Array[String]
   states : Int32
 }
 

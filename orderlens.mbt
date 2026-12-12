@@ -36,6 +36,8 @@ pub struct Report {
   blockers_after : Array[Array[Int32]]
   deletion_before : Array[String]
   deletion_after : Array[String]
+  keep_before : Array[String]
+  keep_after : Array[String]
   states : Int32
 }
 
@@ -184,6 +186,7 @@ fn Program::winners(
   self : Program,
   active : Array[Int32],
   split : Int32,
+  selected? : Array[Bool],
 ) -> (Int32, Int32, Int32, Int32) {
   let mut a = -1
   let mut b = -1
@@ -191,6 +194,9 @@ fn Program::winners(
   let mut alt_b = -1
   for pos in active {
     if self.code[pos] is End(id) {
+      if selected is Some(mask) && !mask[id] {
+        continue
+      }
       if id < split && a < 0 {
         a = id
       } else if id < split && alt_a < 0 {
@@ -244,6 +250,8 @@ pub fn compare(
     blockers_after: [],
     deletion_before: [],
     deletion_after: [],
+    keep_before: [],
+    keep_after: [],
     states: 0,
   }
   let split = before.length()
@@ -259,6 +267,7 @@ pub fn compare(
   visited[root] = true
   let reached = Array::make(count, "")
   let deletion = Array::make(count, "")
+  let won : Array[Array[Int32]] = Array::makei(count, _ => [])
   let blocks = Array::makei(count, _ => Array::make(count, false))
   let mut result = { ..blank, status: "equivalent", }
   let mut added = ""
@@ -279,6 +288,12 @@ pub fn compare(
             blocks[id][winner] = true
           }
         }
+      }
+      if a >= 0 {
+        won[a].push(head)
+      }
+      if b >= 0 {
+        won[b].push(head)
       }
       if a >= 0 && reached[a] == "" {
         reached[a] = trace(nodes, head)
@@ -362,6 +377,45 @@ pub fn compare(
     }
     return { ..blank, status: "limit", states: nodes.length(), }
   }
+  // Work backwards. For each original winner, the retained suffix is final.
+  // A mismatch requires this rule, and no earlier rule matches its witness.
+  // Each node is examined at most once per side, in BFS order within a bucket.
+  let chosen = Array::make(count, false)
+  for i = count - 1; i >= 0; i = i - 1 {
+    let end = if i < split { split } else { count }
+    for node in won[i] {
+      let mut fallback = false
+      for pos in nodes[node].state.active {
+        if p.code[pos] is End(k) && k > i && k < end && chosen[k] {
+          fallback = p.includes(k)
+          break
+        }
+      }
+      if fallback != p.includes(i) {
+        chosen[i] = true
+        break
+      }
+    }
+  }
+  // Dropping a prefix can expose a shorter witness for a retained rule.
+  // Replay the existing BFS with only retained terminals enabled.
+  let keep = Array::make(count, "")
+  for index, node in nodes {
+    if node.state.boundary {
+      continue
+    }
+    let (a, b, alt_a, alt_b) = p.winners(
+      node.state.active,
+      split,
+      selected=chosen,
+    )
+    if a >= 0 && keep[a] == "" && p.includes(a) != p.includes(alt_a) {
+      keep[a] = trace(nodes, index)
+    }
+    if b >= 0 && keep[b] == "" && p.includes(b) != p.includes(alt_b) {
+      keep[b] = trace(nodes, index)
+    }
+  }
   for i in 0..<count {
     let earlier = []
     let base = if i < split { 0 } else { split }
@@ -386,6 +440,8 @@ pub fn compare(
   {
     ..result,
     states: nodes.length(),
+    keep_before: keep[:split].to_owned(),
+    keep_after: keep[split:].to_owned(),
     deletion_before: deletion[:split].to_owned(),
     deletion_after: deletion[split:].to_owned(),
     examples_before: reached[:split].to_owned(),
