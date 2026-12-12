@@ -68,3 +68,11 @@ test "synthesize a shortest regression fixture per reachable rule" {
   assert_eq(r.examples_after, ["a"])
   assert_eq(r.shadow_before, [2])
 }
+
+///|
+test "overlapping star paths do not multiply active positions" {
+  let r = @orderlens.compare(["+*a*"], ["+*a*"], budget=8)
+  assert_eq(r.status, "equivalent")
+  assert_true(r.states <= 4)
+  assert_eq(r.examples_before, ["a"])
+}

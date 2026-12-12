@@ -96,9 +96,11 @@ fn compile(rules : Array[String]) -> Program? {
 /// Positions are emitted in sorted order. A star also permits an epsilon step.
 /// Adjacent stars are collapsed or rejected during parsing.
 fn Program::add(self : Program, out : Array[Int32], pos : Int32) -> Unit {
-  if out.last() != Some(pos) {
-    out.push(pos)
+  // A previous transition may have added this star and its epsilon successor.
+  if out.last() is Some(last) && last >= pos {
+    return
   }
+  out.push(pos)
   if self.code[pos] is Star || self.code[pos] is Tree {
     out.push(pos + 1)
   }
