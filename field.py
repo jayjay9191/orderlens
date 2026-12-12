@@ -1,0 +1,42 @@
+"""Exercise pinned Git trees against a separate Python regex implementation."""
+import json, re, subprocess, sys
+from pathlib import Path
+
+repos = {
+    "moonbitlang/core":"f736627fa0d19fb2e91a69995220095c75ee1490",
+    "psf/requests":"76dfda3dbbe33933fa68700320ad889a3b97aa6a",
+    "moonbitlang/Hackathon2026":"7d21879969c2b321d3f5deb37d631028272ef935",
+}
+pairs = [
+    (["-**_test.mbt","-**_wbtest.mbt","+**.mbt"],["+**.mbt"]),
+    (["-tests/**","-docs/**","+**"],["+**","-tests/**","-docs/**"]),
+    (["+**.md"],["+**.py","+**.tsx"]),
+    (["-**.png","+**"],["-**.jpg","+**"]),
+    (["+**"],["+?**"]),
+]
+def selected(rules,paths):
+    checks = []
+    for r in rules:
+        pattern = "".join({"**":".*","*":"[^/]*","?":"[^/]"}.get(t,re.escape(t))
+                          for t in re.findall(r"\*\*|.",r[1:]))
+        checks.append((r[0]=="+",re.compile(pattern).fullmatch))
+    return {p for p in paths if next((yes for yes,match in checks if match(p)),False)}
+
+for repo,sha in repos.items():
+    data = (Path(sys.argv[1],repo.split("/")[1]+"-tree.json").read_bytes()
+            if len(sys.argv)>1 else subprocess.check_output(["gh","api",f"repos/{repo}/git/trees/{sha}?recursive=1"]))
+    tree=json.loads(data)
+    assert not tree["truncated"]
+    paths=[r["path"] for r in tree["tree"] if r["type"]=="blob"]
+    assert paths
+    text="".join(json.dumps(dict(before=a,after=b,paths=paths))+"\n" for a,b in pairs)
+    output=subprocess.run(["node","cli.cjs","--manifest"],input=text,text=True,capture_output=True,check=True)
+    rows=list(map(json.loads,output.stdout.splitlines()))
+    assert len(rows)==len(pairs)
+    for (a,b),r in zip(pairs,rows):
+        old,new=selected(a,paths),selected(b,paths)
+        added,removed = new-old,old-new
+        assert r["added"]==[p for p in paths if p in added]
+        assert r["removed"]==[p for p in paths if p in removed]
+        assert r["unchanged"]==len(paths)-len(new^old)
+    print(repo,len(paths),"paths x",len(rows),"policies",[(len(r['added']),len(r['removed'])) for r in rows])
