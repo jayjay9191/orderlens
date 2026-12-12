@@ -96,3 +96,16 @@ test "separate expansion, contraction and incomparable policies" {
   assert_eq(narrow.removed, expand.added)
   assert_eq(narrow.added, "")
 }
+
+///|
+test "manifest distinguishes affected paths and rejects unsupported suffixes" {
+  let r = @orderlens.audit(["+src/**"], ["+doc/**"], [
+    "src/a", "doc/b", "README",
+  ]).unwrap()
+  assert_eq(r.added, ["doc/b"])
+  assert_eq(r.removed, ["src/a"])
+  assert_eq(r.unchanged, 1)
+  for path in ["", "/a", "a/", "a//b", "unmatched/file name"] {
+    assert_true(@orderlens.audit(["+a"], [], [path]) is None)
+  }
+}

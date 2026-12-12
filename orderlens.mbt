@@ -37,12 +37,15 @@ pub struct Report {
 }
 
 ///|
+let alphabet = "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ._-"
+
+///|
 fn compile(rules : Array[String]) -> Program? {
   let code : Array[Token] = []
   let starts = []
   let actions = []
   let literals : Map[Char, Bool] = Map([])
-  let allowed = "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ._-".to_array()
+  let allowed = alphabet.to_array()
   for id, rule in rules {
     if rule.length() < 2 || rule.length() > 129 {
       return None
@@ -154,6 +157,36 @@ fn trace(nodes : Array[Node], index : Int32) -> String {
 }
 
 ///|
+fn Program::winners(
+  self : Program,
+  active : Array[Int32],
+  split : Int32,
+) -> (Int32, Int32) {
+  let mut a = -1
+  let mut b = -1
+  for pos in active {
+    if self.code[pos] is End(id) {
+      if id < split && a < 0 {
+        a = id
+      }
+      if id >= split && b < 0 {
+        b = id
+      }
+    }
+  }
+  (a, b)
+}
+
+///|
+fn Program::initial(self : Program) -> Array[Int32] {
+  let start = []
+  for i in self.starts {
+    self.add(start, i)
+  }
+  start
+}
+
+///|
 /// Compare ordered filters on nonempty relative paths without empty segments.
 /// "limit" is inconclusive, never a proof. Shadow lists require full exploration.
 pub fn compare(
@@ -182,10 +215,7 @@ pub fn compare(
     return blank
   }
   guard compile(before + after) is Some(p) else { return blank }
-  let start = []
-  for i in p.starts {
-    p.add(start, i)
-  }
+  let start = p.initial()
   let root = { active: start, boundary: true, }
   let nodes : Array[Node] = [{ state: root, parent: -1, via: '/', }]
   let visited : Map[State, Bool] = Map([])
@@ -201,18 +231,7 @@ pub fn compare(
   while head < nodes.length() {
     let state = nodes[head].state
     if !state.boundary {
-      let mut a = -1
-      let mut b = -1
-      for pos in state.active {
-        if p.code[pos] is End(id) {
-          if id < split && a < 0 {
-            a = id
-          }
-          if id >= split && b < 0 {
-            b = id
-          }
-        }
-      }
+      let (a, b) = p.winners(state.active, split)
       if a >= 0 && reached[a] == "" {
         reached[a] = trace(nodes, head)
       }

@@ -2,6 +2,8 @@
 package "jayjay9191/orderlens/bridge"
 
 // Values
+pub fn manifest(String) -> String
+
 pub fn run(String) -> String
 
 // Errors

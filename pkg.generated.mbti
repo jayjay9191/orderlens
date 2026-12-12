@@ -7,11 +7,20 @@ import {
 }
 
 // Values
+pub fn audit(Array[String], Array[String], Array[String]) -> Manifest?
+
 pub fn compare(Array[String], Array[String], budget? : Int32) -> Report
 
 // Errors
 
 // Types and methods
+#derive(@debug.Debug, @json.ToJson)
+pub struct Manifest {
+  added : Array[String]
+  removed : Array[String]
+  unchanged : Int32
+}
+
 #derive(@debug.Debug, @json.ToJson)
 pub struct Report {
   status : String
