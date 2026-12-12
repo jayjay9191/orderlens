@@ -38,3 +38,13 @@ pub fn manifest(input : String) -> String {
   }
   @json.to_json(r).stringify()
 }
+
+///|
+pub fn tree(input : String) -> String {
+  let request : Inventory? = decode(input, 3)
+  guard request is Some(req) else { return "null" }
+  match @lib.audit_tree(req.before, req.after, req.paths) {
+    Ok(r) => @json.to_json(r).stringify()
+    Err(e) => @json.to_json(e).stringify()
+  }
+}

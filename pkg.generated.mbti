@@ -9,6 +9,8 @@ import {
 // Values
 pub fn audit(Array[String], Array[String], Array[String]) -> Manifest?
 
+pub fn audit_tree(Array[String], Array[String], Array[String]) -> Result[Manifest, TreeProblem]
+
 pub fn compare(Array[String], Array[String], budget? : Int32, reduction_budget? : Int32) -> Report
 
 // Errors
@@ -66,6 +68,13 @@ pub struct Rollback {
   forced : Array[Int32]
   witnesses : Array[String]
   uncovered : String
+}
+
+#derive(@debug.Debug, @json.ToJson)
+pub struct TreeProblem {
+  error : String
+  row : Int32
+  other : Int32
 }
 
 // Type aliases

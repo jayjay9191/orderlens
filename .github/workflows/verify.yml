@@ -88,6 +88,11 @@ jobs:
           if (!document.querySelector('#plan').textContent.includes('8 → 5 条 · 已证最少')) throw Error('minimum rules')
           if (!document.getElementById('basis').textContent.includes('13')) throw Error('regression paths')
           press(9)
+          document.getElementById('manifest').open=true
+          setText('files','src\nsrc.0\nsrc/main')
+          if (!document.getElementById('save').disabled || !document.getElementById('inventory').textContent.includes('冲突')) throw Error('file as directory')
+          setText('files','src/\nsrc.0\nsrc/main')
+          if (document.getElementById('save').disabled) throw Error('valid file tree')
           document.getElementById('recheck').click()
           if (!document.querySelector('#rollback').textContent.includes('已重新验证等价')) throw Error('rollback')
           setText('b','+**')

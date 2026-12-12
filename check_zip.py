@@ -8,14 +8,12 @@ import zipfile
 
 
 def allowed(rules, paths):
-    if not paths or len(set(paths)) != len(paths) or any(
-        part in (".", "..") for path in paths for part in path.split("/")
-    ):
-        raise ValueError("empty inventory, duplicate file or ambiguous path")
     request = dict(before=[], after=rules, paths=paths)
     cli = Path(__file__).with_name("cli.cjs")
-    result = subprocess.run(["node", str(cli), "--check-manifest"],
+    result = subprocess.run(["node", str(cli), "--check-tree"],
                             input=json.dumps(request), text=True, capture_output=True)
+    if result.returncode == 2 and result.stdout.strip():
+        raise ValueError("invalid file tree or policy: " + result.stdout.strip())
     if result.returncode not in (0, 1) or not result.stdout.strip():
         raise ValueError("build the JS bridge first, then check rules, paths and limits")
     return set(json.loads(result.stdout)["added"])
@@ -30,12 +28,17 @@ def check(policy, archive, source=None):
         entries = package.infolist()
         if any(f.orig_filename != f.filename or "\\" in f.orig_filename for f in entries):
             raise ValueError("ambiguous ZIP entry name")
+        if any(f.is_dir() and f.file_size for f in entries):
+            raise ValueError("directory contains data")
         paths = [f.filename for f in entries if not f.is_dir()]
-    expected = allowed(rules, paths)  # Validate archive paths even when a source list is given.
+    expected = allowed(rules, [f.filename for f in entries])
     output = dict(files=len(paths))
     if source is not None:
         with open(source, encoding="utf-8-sig") as lines:
-            expected = allowed(rules, [line.removesuffix("\n") for line in lines])
+            names = [line.removesuffix("\n") for line in lines]
+        if any(name.endswith("/") for name in names):
+            raise ValueError("source inventory must list files")
+        expected = allowed(rules, names)
         output["missing"] = sorted(expected.difference(paths))
     output["unexpected"] = [p for p in paths if p not in expected]
     print(json.dumps(output))

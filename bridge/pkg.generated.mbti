@@ -6,6 +6,8 @@ pub fn manifest(String) -> String
 
 pub fn run(String) -> String
 
+pub fn tree(String) -> String
+
 // Errors
 
 // Types and methods

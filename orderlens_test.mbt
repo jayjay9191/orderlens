@@ -316,3 +316,32 @@ test "rollback retains redundant rules and visits bit 63 without shift wrap" {
   assert_eq(same.forced, [])
   assert_eq(same.uncovered, "")
 }
+
+///|
+test "strict inventories are validated before filtering, in either order" {
+  for
+    paths in [
+      ["src", "src.0", "src/a"],
+      ["src/a/", "src"],
+      ["src/", "src"],
+      ["src/a", "src/a"],
+      ["src/", "src/", "src/a"],
+      ["src/a", "../"],
+      ["src/a", "src//"],
+      ["src/a", "src/.."],
+      ["src/a", "x y/"],
+      ["src/"],
+      [],
+    ] {
+    assert_true(@orderlens.audit_tree([], [], paths) is Err(_))
+    paths.rev_in_place()
+    assert_true(@orderlens.audit_tree([], [], paths) is Err(_))
+  }
+  let files = ["src/z", "src/", "src.0", "src/inner/", "src/a"]
+  guard @orderlens.audit_tree([], ["+src/**"], files) is Ok(r) else {
+    fail("valid tree")
+  }
+  assert_eq(r.added, ["src/z", "src/a"])
+  assert_eq(r.unchanged, 1)
+  assert_eq(@orderlens.audit([], [], ["a", "a"]).unwrap().unchanged, 2)
+}

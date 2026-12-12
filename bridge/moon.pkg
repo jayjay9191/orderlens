@@ -4,5 +4,5 @@ import {
 }
 
 options(
-  link: { "js": { "exports": [ "run", "manifest" ], "format": "cjs" } },
+  link: { "js": { "exports": [ "run", "manifest", "tree" ], "format": "cjs" } },
 )

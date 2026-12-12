@@ -357,3 +357,40 @@ with tempfile.TemporaryDirectory() as tmp:
                            text=True,capture_output=True)
         assert job.returncode==expected,(name,extra,job)
 print("PASS 6 inventory exits and 9 ZIP cases including ambiguous names and policy delimiters")
+
+# Independent tree oracle: enumerate ordered inputs and compare all pairs
+# without sorting. A directory may be an ancestor but a file cannot.
+pool = ["a", "a/", "a/b", "a/b/", "a/b/c", "a.0", "a-b", "b", "A/b", ".git/x", "../", "x//", "a/./"]
+trees = list(product(pool,repeat=3))
+lines = "\n".join(json.dumps(dict(before=[],after=["+**"],paths=paths)) for paths in trees)
+job = subprocess.run(["node","cli.cjs","--check-tree"], input=lines,text=True,capture_output=True)
+reports = list(map(json.loads,job.stdout.splitlines()))
+assert job.returncode == 2 and len(reports)==len(trees)
+for paths,result in zip(trees,reports):
+    files=[x for x in paths if not x.endswith("/")]
+    valid=bool(files) and len(set(paths))==len(paths)
+    valid &= all(s not in ("",".","..") for p in paths for s in p.removesuffix("/").split("/"))
+    valid &= not any(q.startswith(f+"/") for f in files for q in paths)
+    if valid:
+        assert result["added"]==files,(paths,result)
+    else:
+        assert "error" in result,(paths,result)
+print("PASS",len(trees),"ordered triples vs independent file-tree oracle")
+
+with tempfile.TemporaryDirectory() as tmp:
+    z = Path(tmp)/"release.zip"
+    policy = Path(tmp)/"allow.rules"
+    policy.write_text("+**\n",encoding="utf-8")
+    for names,expected in [(["a","a.0","a/b"],2),(["a/b/","a"],2),(["a","a/"],2),
+                           (["../","a"],2),(["a/","a.0","a/b"],0)]:
+        with zipfile.ZipFile(z,"w") as archive:
+            for name in names:
+                archive.writestr(name,b"" if name.endswith("/") else b"x")
+        job=subprocess.run([sys.executable,"check_zip.py",str(policy),str(z)],capture_output=True)
+        assert job.returncode==expected,(names,job)
+    with zipfile.ZipFile(z,"w") as archive:
+        archive.writestr("a/",b"not a directory")
+        archive.writestr("a/b",b"x")
+    job=subprocess.run([sys.executable,"check_zip.py",str(policy),str(z)],capture_output=True)
+    assert job.returncode==2
+print("PASS file-tree validation through ZIP checker")

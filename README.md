@@ -4,13 +4,22 @@
 
 [![verify](https://github.com/jayjay9191/orderlens/actions/workflows/verify.yml/badge.svg)](https://github.com/jayjay9191/orderlens/actions/workflows/verify.yml)
 
+## 0.9.0 · 清单相同，为什么仍然不能发布？
+
+展开“核对文件清单”，依次输入 `assets`、`assets.0`、`assets/logo.svg`，每行一项。第一行把 assets 当作文件，第三行又要求它是目录。即使两版规则都纳入全部文件，仍会报告第 1、3 行冲突，并停用导出。把第一行改为 `assets/` 后应得到两项文件，目录本身不计数。
+
+- [MoonBit 文件树校验](tree.mbt)在规则过滤前，给文件路径临时补一个尾斜杠，与显式目录一起按字符顺序排序。父项紧挨其第一条后代，逐对检查即可。直接按原名排序会被 `assets.0` 隔开。用时至多 O(N log N × L)，额外存储与输入总长度成正比，L 为最长条目长度。最终文件清单仍按输入顺序返回。
+- `audit_tree(before, after, paths)` 返回 `Ok(Manifest)` 或 `Err(TreeProblem)`。CLI 以 `node cli.cjs --check-tree` 读取相同字段的 JSONL。文件集无变更返回 0，增减返回 1，无效树、非法规则或超限返回 2。错误含 `error`、从零起算的 `row` 和 `other`，−1 表示无对应行。无效 JSON 请求输出 null。
+- `check_zip.py` 现在对 ZIP 和可选来源清单分别执行严格校验。拒绝同名条目、文件充当目录、空段、点段、仅含目录的清单和带数据的目录。只按区分大小写的逻辑名称检查，不验证文件内容、符号链接或具体文件系统的保留名。普通 `audit` 与 `--check-manifest` 仍允许统计重复的回归样本。
+- `python verify.py` 用独立两两比较核对 2,197 组有序清单，再经真实 ZIP 入口复测文件与目录冲突。浏览器的清单统计与删行修复可同时使用。
+
 ## 0.8.0 · 发布前，最少撤回哪几条改动？
 
 点“最少删行修复”。新规则的第 1 条会把 `dist/a` 带进包。只删这条，又会漏掉 `dist/public/a`。点“试删并复核”，对剩余策略重新建自动机，确认删掉第 1、2 条就能恢复原行为。把新规则换成单行 `+**` 可看到无解反例。
 
 ![离线演示](demo/preview.png)
 
-**只需 MoonBit**，在仓库根目录运行以下命令。[两个可执行示例](quickstart.mbt.md)分别验证能修复与不能修复，完整测试也会执行它们。构建网页和命令行见[从源代码复跑](#从源代码复跑)。
+**只需 MoonBit**，在仓库根目录运行以下命令。[三个可执行示例](quickstart.mbt.md)分别验证能修复、不能修复和树结构冲突，完整测试也会执行它们。构建网页和命令行见[从源代码复跑](#从源代码复跑)。
 
 ```sh
 moon test -f 'quickstart*'
@@ -73,7 +82,7 @@ git ls-files > source.txt
 python check_zip.py release.rules _build/publish/*.zip --source source.txt
 ```
 
-`--source` 读取每行一条的 UTF-8 路径清单，用 MoonBit 规则选出应有文件并和 ZIP 逐名比较。即使总数没变，也能同时发现缺少的 `LICENSE` 和意外的 `extra.mbt`。匹配退出 0，差异退出 1，无效或空清单退出 2。无此参数时仅检查是否出现规则不允许的文件。生成文件需要列入来源清单，两个模式都不校验文件内容。
+`--source` 读取每行一条的 UTF-8 路径清单，用 MoonBit 规则选出应有文件并和 ZIP 逐名比较。即使总数没变，也能同时发现缺少的 `LICENSE` 和意外的 `extra.mbt`。匹配退出 0，差异退出 1，无效或空清单退出 2。无此参数时只验证树结构和是否出现规则不允许的文件。生成文件需要列入来源清单，两个模式都不校验文件内容。
 
 ## 0.5.0 · 解释每一类变更，拦住误打包文件
 

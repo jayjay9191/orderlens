@@ -83,6 +83,10 @@ for repo,sha in repos.items():
     output=subprocess.run(["node","cli.cjs","--manifest"],input=text,text=True,capture_output=True,check=True)
     rows=list(map(json.loads,output.stdout.splitlines()))
     assert len(rows)==len(pairs)
+    # Real repository trees must pass validation without changing any counts.
+    strict=subprocess.run(["node","cli.cjs","--check-tree"],input=text,text=True,capture_output=True)
+    assert strict.returncode==int(any(r["added"] or r["removed"] for r in rows))
+    assert list(map(json.loads,strict.stdout.splitlines()))==rows
     policies = [rules for pair in pairs for rules in pair]
     # Deliberate duplicate and trailing shadow. Check the whole reduction
     # against concrete paths, including those absent from the tiny model.

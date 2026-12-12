@@ -34,3 +34,24 @@ test "quickstart cannot recover missing rule" {
   assert_eq(plan.uncovered, "docs/a")
 }
 ```
+
+## 相同的路径清单也可能无法落盘
+
+普通列表可以记录重复项。发布包里，文件不能同时作为目录。即使策略排除了冲突路径，也要在筛选前查出问题。
+
+```mbt check
+///|
+test "quickstart tree conflict before filtering" {
+  let paths = ["assets", "assets.0", "assets/logo.svg"]
+  guard @orderlens.audit_tree([], [], paths) is Err(e) else {
+    fail("a file cannot contain a child")
+  }
+  assert_eq(e.error, "file_directory")
+  assert_eq((e.row, e.other), (0, 2))
+  paths[0] = "assets/"
+  guard @orderlens.audit_tree([], ["+**"], paths) is Ok(r) else {
+    fail("valid directory")
+  }
+  assert_eq(r.added, ["assets.0", "assets/logo.svg"])
+}
+```
