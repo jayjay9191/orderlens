@@ -44,6 +44,7 @@ pub struct Report {
   changes : Array[Change]
   // A shortest path for each nonempty joint match mask, when exportable.
   basis : Array[String]?
+  rollback : Rollback?
   // Indices into changes covering all affected winners. Complete searches only.
   cover : Array[Int32]
   added : String
@@ -266,6 +267,7 @@ pub fn compare(
     status: "invalid",
     changes: [],
     basis: None,
+    rollback: None,
     cover: [],
     added: "",
     removed: "",
@@ -490,6 +492,7 @@ pub fn compare(
     states: nodes.length(),
     cover: minimum_cover(result.changes, split, after.length()),
     basis: regression_basis(nodes, signatures),
+    rollback: Some(p.rollback(nodes, signatures, split)),
     optimal_before,
     optimal_after,
     keep_before: keep[:split].to_owned(),

@@ -1,0 +1,36 @@
+# 一次发布回滚
+
+在项目根目录执行 `moon test -f 'quickstart*'`。示例只用公共库。整数下标从 0 开始，图形界面行号从 1 开始。
+
+最初只允许公开产物进入发布包，其他 dist 路径排除。两条新规则插在最前面。第一条误收文件，删除它后，第二条又会漏掉公开文件。用每次的路径证据确认问题，最后重新编译并比较保留下来的策略。
+
+```mbt check
+///|
+test "quickstart rollback and recompile" {
+  let before = ["+dist/public/**", "-dist/**", "+**"]
+  let after = ["+dist/**", "-dist/public/**"] + before
+  let plan = @orderlens.compare(before, after).rollback.unwrap()
+  assert_eq(plan.uncovered, "")
+  assert_eq(plan.forced, [0, 1])
+  assert_eq(plan.witnesses, ["dist/a", "dist/public/a"])
+  let kept = []
+  for i, rule in after {
+    if !plan.forced.contains(i) {
+      kept.push(rule)
+    }
+  }
+  assert_eq(@orderlens.compare(before, kept).status, "equivalent")
+}
+```
+
+如果原来只收文档，现在只有一条全收规则，保留和删除都会出错。没有只靠删行的修复方法。
+
+```mbt check
+///|
+test "quickstart cannot recover missing rule" {
+  let plan = @orderlens.compare(["+docs/**"], ["+**"]).rollback.unwrap()
+  assert_eq(plan.forced, [0])
+  assert_eq(plan.witnesses, ["a"])
+  assert_eq(plan.uncovered, "docs/a")
+}
+```

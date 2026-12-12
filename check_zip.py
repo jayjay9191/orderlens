@@ -22,11 +22,15 @@ def allowed(rules, paths):
 
 
 def check(policy, archive, source=None):
-    rules = Path(policy).read_text(encoding="utf-8").splitlines()
+    with open(policy, encoding="utf-8") as lines:
+        rules = [line.removesuffix("\n") for line in lines]
     if not rules:
         raise ValueError("empty policy")
     with zipfile.ZipFile(archive) as package:
-        paths = [f.filename for f in package.infolist() if not f.is_dir()]
+        entries = package.infolist()
+        if any(f.orig_filename != f.filename or "\\" in f.orig_filename for f in entries):
+            raise ValueError("ambiguous ZIP entry name")
+        paths = [f.filename for f in entries if not f.is_dir()]
     expected = allowed(rules, paths)  # Validate archive paths even when a source list is given.
     output = dict(files=len(paths))
     if source is not None:

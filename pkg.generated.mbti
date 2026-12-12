@@ -37,6 +37,7 @@ pub struct Report {
   status : String
   changes : Array[Change]
   basis : Array[String]?
+  rollback : Rollback?
   cover : Array[Int32]
   added : String
   removed : String
@@ -58,6 +59,13 @@ pub struct Report {
   keep_before : Array[String]
   keep_after : Array[String]
   states : Int32
+}
+
+#derive(@debug.Debug, @json.ToJson)
+pub struct Rollback {
+  forced : Array[Int32]
+  witnesses : Array[String]
+  uncovered : String
 }
 
 // Type aliases

@@ -87,6 +87,11 @@ jobs:
           press(8)
           if (!document.querySelector('#plan').textContent.includes('8 → 5 条 · 已证最少')) throw Error('minimum rules')
           if (!document.getElementById('basis').textContent.includes('13')) throw Error('regression paths')
+          press(9)
+          document.getElementById('recheck').click()
+          if (!document.querySelector('#rollback').textContent.includes('已重新验证等价')) throw Error('rollback')
+          setText('b','+**')
+          if (document.getElementById('recheck') || !document.querySelector('#rollback').textContent.includes('无法恢复')) throw Error('impossible repair')
           document.body.setAttribute('data-verified','yes')
           </script>
           HTML

@@ -1,4 +1,58 @@
 ///|
+/// Deletion-only repair of the second list. An empty uncovered path proves
+/// success. Otherwise no subsequence can restore the first list's behavior.
+#derive(ToJson, Debug)
+pub struct Rollback {
+  forced : Array[Int32]
+  witnesses : Array[String]
+  uncovered : String
+}
+
+///|
+/// Scan the new list in order. A wrong decision on any still-unmatched
+/// path forces deletion, since even keeping every safe predecessor would
+/// leave the path exposed. Keeping a safe rule can only relax later checks.
+/// Thus all solutions are subsets of the retained list. At the end a wanted
+/// path with no retained match proves impossibility. Use BFS order for ties.
+fn Program::rollback(
+  self : Program,
+  nodes : Array[Node],
+  signatures : Map[UInt64, Int32],
+  split : Int32,
+) -> Rollback {
+  let forced = []
+  let witnesses = []
+  let mut kept = 0UL
+  // A final virtual exclude-all row checks for any unmet positive obligation.
+  for i in split..<=self.actions.length() {
+    let is_default = i == self.actions.length()
+    let bit = if is_default { 0UL } else { 1UL << i }
+    let mut first = nodes.length()
+    for mask, node in signatures {
+      if node >= first ||
+        (mask & kept) != 0UL ||
+        (!is_default && (mask & bit) == 0UL) {
+        continue
+      }
+      let original = mask.ctz()
+      let want = original < split && self.actions[original]
+      if want != (!is_default && self.actions[i]) {
+        first = node
+      }
+    }
+    if first == nodes.length() {
+      kept = kept | bit
+    } else if is_default {
+      return { forced, witnesses, uncovered: trace(nodes, first), }
+    } else {
+      forced.push(i - split)
+      witnesses.push(trace(nodes, first))
+    }
+  }
+  { forced, witnesses, uncovered: "", }
+}
+
+///|
 /// Exact order-preserving reduction. Two paths with the same terminal mask
 /// have the same answer for every subsequence. Keep the greedy incumbent
 /// unchanged if the per-side mask inspection budget runs out.

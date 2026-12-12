@@ -290,3 +290,29 @@ test "regression paths retain shadowed intersections and respect cutoffs" {
   let big = @orderlens.compare(left, right)
   assert_true(big.optimal_before && big.basis is None)
 }
+
+///|
+test "forced rollback includes shadowed rows and detects lost exceptions" {
+  let before = ["+dist/public/**", "-dist/**", "+**"]
+  let after = ["+dist/**", "-dist/public/**"] + before
+  let repair = @orderlens.compare(before, after, reduction_budget=0).rollback.unwrap()
+  assert_eq(repair.forced, [0, 1])
+  assert_eq(repair.witnesses, ["dist/a", "dist/public/a"])
+  assert_eq(repair.uncovered, "")
+  assert_true(@orderlens.compare(before, after, budget=2).rollback is None)
+  assert_true(@orderlens.compare([], ["+***"]).rollback is None)
+}
+
+///|
+test "rollback retains redundant rules and visits bit 63 without shift wrap" {
+  let redundant = Array::make(63, "-a")
+  let r = @orderlens.compare([], redundant + ["+b"]).rollback.unwrap()
+  assert_eq(r.forced, [63])
+  assert_eq(r.witnesses, ["b"])
+  assert_eq(r.uncovered, "")
+  let empty = @orderlens.compare(redundant + ["+b"], []).rollback.unwrap()
+  assert_eq(empty.uncovered, "b")
+  let same = @orderlens.compare(["+a"], ["+a", "+a"]).rollback.unwrap()
+  assert_eq(same.forced, [])
+  assert_eq(same.uncovered, "")
+}

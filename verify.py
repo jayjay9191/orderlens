@@ -165,6 +165,27 @@ for t,line in zip(tiny,rows):
     assert {signature(x):len(x) for x in r["basis"]} == shortest
     forward = [(rule[0]=="+",compile_rule(rule)) for rule in t]
     reverse = forward[::-1]
+    # Check each deletion with the independent matcher, including earlier
+    # newly exposed matches. Enumerate all 8 subsequences for this small domain.
+    repair = r["rollback"]
+    dropped = set()
+    assert len(repair["forced"]) == len(repair["witnesses"])
+    for j,x in zip(repair["forced"],repair["witnesses"]):
+        assert j not in dropped and all(k < j for k in dropped)
+        assert reverse[j][1](x) and reverse[j][0] != decide(forward,x)[1]
+        assert not any(reverse[k][1](x) for k in range(j) if k not in dropped)
+        dropped.add(j)
+    solutions = []
+    for bits in product([False,True],repeat=3):
+        kept = [rule for rule,take in zip(reverse,bits) if take]
+        if all(decide(kept,x)[1]==decide(forward,x)[1] for x in universe):
+            solutions.append({i for i,yes in enumerate(bits) if not yes})
+    gap = repair["uncovered"]
+    if gap:
+        assert not solutions and decide(forward,gap)[1]
+        assert not any(match(gap) for i,(_,match) in enumerate(reverse) if i not in dropped)
+    else:
+        assert dropped in solutions and all(dropped <= s for s in solutions)
     expected = {}
     for path in universe:  # all match classes, in increasing length
         i,old = decide(forward,path)
@@ -283,7 +304,7 @@ for mask,line in enumerate(result):
         x+y for k,(x,y) in enumerate(product(letters,repeat=2)) if mask >> k & 1}
     check_cover(report)
 print("PASS",len(tiny)+len(cases)+len(graphs),"minimum covers vs subset enumeration")
-print("PASS",len(tiny),"complete rule-pair maps and shortest lengths")
+print("PASS",len(tiny),"rollback proofs vs exhaustive deletion, complete rule-pair maps and shortest lengths")
 print("PASS",len(tiny)*2,"joint reductions and shortest retained witnesses")
 print("PASS exact finite model", len(tiny)*2*3, "single-rule deletions and blocker sets")
 
@@ -319,4 +340,20 @@ with tempfile.TemporaryDirectory() as tmp:
                              text=True,capture_output=True)
         assert job.returncode==expected,(job,expected)
         if expected==1: assert json.loads(job.stdout)["unexpected"]==["demo/debug.log"]
-print("PASS 6 inventory exits and 5 ZIPs including a deliberately added debug file")
+
+    # Preserve stored names exactly, even where ZipInfo rewrites separators.
+    rules_file = Path(tmp)/"names.rules"
+    source = Path(tmp)/"source.txt"
+    source.write_text("assets/test.js\n", encoding="utf-8")
+    for name,extra,expected in [(b"assets/test.js", "", 0), (b"assets\\test.js", "", 2),
+                                (b"assets/test.js", "\v-*", 2), (b"assets/test.js\0x", "", 2)]:
+        rules_file.write_text("+assets/**"+extra+"\n",encoding="utf-8")
+        # zipfile normalizes some names on write, so use a same-size placeholder.
+        stub = "x"*len(name)
+        with zipfile.ZipFile(z,"w") as package:
+            package.writestr(stub,b"example")
+        z.write_bytes(z.read_bytes().replace(stub.encode(),name))
+        job=subprocess.run([sys.executable,"check_zip.py",str(rules_file),str(z),"--source",str(source)],
+                           text=True,capture_output=True)
+        assert job.returncode==expected,(name,extra,job)
+print("PASS 6 inventory exits and 9 ZIP cases including ambiguous names and policy delimiters")

@@ -1,6 +1,6 @@
 name = "jayjay9191/orderlens"
 
-version = "0.7.0"
+version = "0.8.0"
 
 readme = "README.md"
 
@@ -10,4 +10,4 @@ license = "Apache-2.0"
 
 keywords = [ "glob", "automata", "testing" ]
 
-description = "Find shortest behavior changes and shadowed rules in ordered path globs."
+description = "Find shortest counterexamples and prove minimum deletion repairs for ordered path filters."
