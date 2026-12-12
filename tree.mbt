@@ -18,7 +18,7 @@ pub fn audit_tree(
   if entries.length() > 100000 {
     return Err({ error: "limit", row: -1, other: -1, })
   }
-  let files = []
+  let mut has_file = false
   let keys = []
   let mut total = 0
   for i, path in entries {
@@ -48,7 +48,7 @@ pub fn audit_tree(
         }
       }
     } else {
-      files.push(path)
+      has_file = true
     }
     keys.push((key, i))
   }
@@ -65,11 +65,8 @@ pub fn audit_tree(
       return Err({ error: "file_directory", row, other, })
     }
   }
-  if files.is_empty() {
+  if !has_file {
     return Err({ error: "empty", row: -1, other: -1, })
   }
-  guard audit(before, after, files) is Some(report) else {
-    return Err({ error: "invalid", row: -1, other: -1, })
-  }
-  Ok(report)
+  audit_entries(before, after, entries, true)
 }

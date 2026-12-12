@@ -432,3 +432,15 @@ test "partition names use literal percent and equals without URI decoding" {
   assert_eq(report.added, "a/kind=%/.parquet")
   assert_eq(report.removed, "")
 }
+
+///|
+test "file and directory errors identify the original row before sorting" {
+  for bad in ["bad name", "bad name/", "x/café", "x/?", "x/🐈"] {
+    guard @orderlens.audit_tree([], ["+**"], ["z", "dir/", bad, "a"]) is Err(e) else {
+      fail("unsupported path accepted")
+    }
+    assert_eq(e.error, "path")
+    assert_eq(e.row, 2)
+    assert_eq(e.other, -1)
+  }
+}

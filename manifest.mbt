@@ -21,16 +21,55 @@ pub fn audit(
   after : Array[String],
   paths : Array[String],
 ) -> Manifest? {
-  if before.length() + after.length() > 64 || paths.length() > 100000 {
-    return None
+  match audit_entries(before, after, paths, false) {
+    Ok(report) => Some(report)
+    Err(_) => None
   }
-  guard compile(before + after) is Some(p) else { return None }
+}
+
+///|
+/// Keep original inventory row numbers even when the tree includes directories.
+fn audit_entries(
+  before : Array[String],
+  after : Array[String],
+  paths : Array[String],
+  tree : Bool,
+) -> Result[Manifest, TreeProblem] {
+  if before.length() + after.length() > 64 || paths.length() > 100000 {
+    return Err({ error: "limit", row: -1, other: -1, })
+  }
+  guard compile(before + after) is Some(p) else {
+    return Err({ error: "invalid", row: -1, other: -1, })
+  }
+  let valid = Array::make(128, false)
+  for c in alphabet {
+    valid[c.to_int()] = true
+  }
+  valid['/'.to_int()] = true
+  // Four 32-bit words per DFA state. Only currently active literals
+  // can distinguish two name characters. In particular a directory's
+  // literals must not keep splitting the cache after leaving it.
+  let masks : Array[Int32] = []
+  fn record(active : Array[Int32]) -> Unit {
+    let base = masks.length()
+    for _ in 0..<4 {
+      masks.push(0)
+    }
+    for pos in active {
+      if p.code[pos] is Literal(c) {
+        let n = c.to_int()
+        let slot = base + (n >> 5)
+        masks[slot] = masks[slot] | (1 << (n & 31))
+      }
+    }
+  }
   let left = before_bits(before.length())
   let start = p.initial()
   // Lazy DFA. Intern immutable position vectors and cache only traversed edges.
   let ids : Map[Array[Int32], Int32] = Map([])
   ids[start] = 0
   let states = [start]
+  record(start)
   let edges : Map[Int32, Int32] = Map([])
   let mut stored = start.length()
   let decisions : Map[Int32, (Int32, Int32, Int32, Int32)] = Map([])
@@ -47,18 +86,21 @@ pub fn audit(
   let prefix_states = Array::make(MAX_PATH + 1, 0)
   let mut previous = ""
   let mut work = 0
-  for path in paths {
+  for row, path in paths {
+    if tree && path.has_suffix("/") {
+      continue
+    }
     if path.is_empty() ||
       path.length() > MAX_PATH ||
       path.has_prefix("/") ||
       path.has_suffix("/") ||
       path.contains("//") {
-      return None
+      return Err({ error: "path", row, other: -1, })
     }
     // Charge the original character budget even when a prefix is cached.
     work += path.length()
     if work > 20000000 {
-      return None
+      return Err({ error: "limit", row, other: -1, })
     }
     let mut shared = 0
     while shared < previous.length() &&
@@ -68,16 +110,20 @@ pub fn audit(
     }
     let mut state = prefix_states[shared]
     for i in shared..<path.length() {
-      guard path[i].to_char() is Some(c) else { return None }
-      if c != '/' && !alphabet.contains_char(c) {
-        return None
+      let ascii = path[i].to_int()
+      if ascii >= valid.length() || !valid[ascii] {
+        return Err({ error: "path", row, other: -1, })
       }
       if states[state].is_empty() {
         prefix_states[i + 1] = state
         continue
       }
       // ASCII codes fit in seven bits. At most 200001 states are interned.
-      let key = state * 128 + c.to_int()
+      // Class zero is never a path character. A slash always gets its
+      // own class because neither '?' nor '*' can cross it.
+      let literal = masks[state * 4 + (ascii >> 5)] & (1 << (ascii & 31))
+      let symbol = if literal != 0 || ascii == '/'.to_int() { ascii } else { 0 }
+      let key = state * 128 + symbol
       if edges.get(key) is Some(next) {
         state = next
         prefix_states[i + 1] = state
@@ -85,18 +131,19 @@ pub fn audit(
       }
       work += states[state].length()
       if work > 20000000 || edges.length() >= 200000 {
-        return None
+        return Err({ error: "limit", row, other: -1, })
       }
-      let next = p.step(states[state], c)
+      let next = p.step(states[state], path[i].to_char().unwrap())
       if ids.get(next) is Some(id) {
         state = id
       } else {
         stored += next.length()
         if stored > 1500000 {
-          return None
+          return Err({ error: "limit", row, other: -1, })
         }
         state = states.length()
         states.push(next)
+        record(next)
         ids[next] = state
       }
       edges[key] = state
@@ -130,7 +177,7 @@ pub fn audit(
       }
     }
   }
-  Some({
+  Ok({
     added,
     removed,
     unchanged,

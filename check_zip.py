@@ -20,7 +20,7 @@ def allowed(rules, paths):
 
 
 def check(policy, archive, source=None):
-    with open(policy, encoding="utf-8") as lines:
+    with open(policy, encoding="utf-8-sig") as lines:
         rules = [line.removesuffix("\n") for line in lines]
     if not rules:
         raise ValueError("empty policy")

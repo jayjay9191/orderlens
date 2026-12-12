@@ -84,6 +84,12 @@ jobs:
           setText('files','a'.repeat(17))
           setText('b','+**a'+'?'.repeat(16))
           if (document.getElementById('path').textContent !== 'a'.repeat(17)) throw Error('concrete change lost')
+          const summary = () => document.getElementById('inventory-summary').textContent
+          if (summary().includes('未列入')) throw Error('displayed path counted as missing')
+          setText('files','a'.repeat(17)+'\n'+'a'.repeat(18))
+          if (!summary().includes('1 项未列入')) throw Error('second file unaccounted for')
+          setText('files','src/\nsrc/test file')
+          if (!document.getElementById('inventory').textContent.includes('第 2 行')) throw Error('invalid file index')
           press(8)
           if (!document.querySelector('#plan').textContent.includes('8 → 5 条 · 已证最少')) throw Error('minimum rules')
           if (!document.getElementById('basis').textContent.includes('13')) throw Error('regression paths')

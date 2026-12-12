@@ -423,3 +423,32 @@ for opts in [["--tree-domain","--check-tree"],["--tree-domain","--tree-domain"]]
     assert subprocess.run(["node","cli.cjs",*opts],input=json.dumps(pairs[0]),
                           text=True,capture_output=True).returncode==2
 print("PASS",len(pairs),"file-domain comparisons and",len(replay),"single-file replays")
+
+# Nonliteral hex digits must share a transition, even in a high-state DFA.
+# The independent oracle only needs to inspect the fourteenth last digit.
+masks = random.Random(20261213)
+names = ["mask/" + "".join(masks.choices("0"*15+"123456789abcdef",k=52)) for _ in range(20000)]
+assert len(set(names)) == len(names)
+expected = [s for s in names if s[-14] == "0"]
+job = subprocess.run(["node","cli.cjs","--check-tree"],text=True,capture_output=True,
+                     input=json.dumps(dict(before=[],after=["+**0"+"?"*13],paths=names)))
+r = json.loads(job.stdout)
+assert job.returncode == 1 and r.get("added") == expected, (job.returncode,r.get("error"))
+assert r["unchanged"] == len(names)-len(expected) and not r["removed"]
+assert r["changed_counts"] == [[0,len(expected)]] and r["deletion_counts_after"] == [len(expected)]
+print("PASS",len(names),"mask files checked by suffix position,",len(expected),"added")
+# A literal in the directory must not create separate classes in the suffix.
+prefix="v0123456789abcdef/"
+req = dict(before=[], after=["+"+prefix+"**0"+"?"*13], paths=[prefix+s for s in names])
+job = subprocess.run(["node","cli.cjs","--check-tree"],text=True,capture_output=True,
+                     input=json.dumps(req))
+assert job.returncode==1 and json.loads(job.stdout)["added"]==[prefix+s for s in expected]
+print("PASS inactive prefix literals")
+with tempfile.TemporaryDirectory() as tmp:
+    z = Path(tmp)/"package.zip"
+    policy,inventory = Path(tmp)/"rules",Path(tmp)/"source"
+    with zipfile.ZipFile(z,"w") as archive:
+        archive.writestr("src/a.mbt","")
+    for f,data in [(policy,"+**"),(inventory,"src/a.mbt")]:
+        f.write_text(data+"\n",encoding="utf-8-sig")
+    subprocess.run([sys.executable,"check_zip.py",str(policy),str(z),"--source",str(inventory)],check=True)
