@@ -70,3 +70,9 @@ test = subprocess.run(["node","cli.cjs","--manifest"],input=json.dumps(dict(befo
                       text=True,capture_output=True,check=True)
 assert json.loads(test.stdout)==dict(added=[],removed=files,unchanged=0)
 print("PASS shared prefixes, 16000 files and 30 filters")
+
+for paths in [["a","a//b"],["/root"],["file name"],["a/"],["ok","x"*4097]]:
+    job = subprocess.run(["node","cli.cjs","--manifest"],text=True, capture_output=True,
+                         input=json.dumps(dict(before=[],after=[],paths=paths)))
+    assert job.returncode==2 and job.stdout.strip()=="null"
+print("PASS manifest errors never return partial inventories")
