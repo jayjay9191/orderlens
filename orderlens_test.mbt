@@ -240,3 +240,53 @@ test "cover includes unmatched endpoints on either side and both directions" {
   let r = @orderlens.compare(["+a", "+b"], ["+c", "+d"])
   assert_eq(r.cover.map(i => r.changes[i].path), ["a", "b", "c", "d"])
 }
+
+///|
+test "a shadowed rule can replace three earlier winners without reordering" {
+  let a = [
+    "+src/generated/public.mbt", "-src/generated/**", "-src/**_test.mbt", "+src/*.mbt",
+    "+src/*/*.mbt", "+src/*/*/**.mbt", "+src/**.mbt", "+LICENSE",
+  ]
+  let b = [
+    "+src/generated/public.mbt", "-src/generated/**", "-src/**_test.mbt", "+src/**.mbt",
+    "+LICENSE",
+  ]
+  let r = @orderlens.compare(a, b)
+  assert_eq(r.status, "equivalent")
+  assert_eq(r.shadow_before, [6])
+  assert_true(r.optimal_before && r.optimal_after)
+  assert_eq(r.keep_before.map(x => x != ""), [
+    true, true, true, false, false, false, true, true,
+  ])
+  let limited = @orderlens.compare(a, b, reduction_budget=1)
+  assert_eq(limited.status, "equivalent")
+  assert_true(!limited.optimal_before)
+  assert_eq(limited.keep_before.map(x => x != ""), [
+    true, true, true, true, true, true, false, true,
+  ])
+}
+
+///|
+test "reduction can use the high bit and never optimizes partial graphs" {
+  let prefix = Array::make(61, "-/x")
+  let r = @orderlens.compare(prefix, ["+a", "+a?*", "+a*"])
+  assert_true(r.optimal_before && r.optimal_after)
+  assert_eq(r.keep_after, ["", "", "a"])
+  let small = @orderlens.compare(["+a", "+b"], [], budget=2)
+  assert_true(!small.optimal_before && !small.optimal_after)
+  assert_eq(small.keep_before, [])
+}
+
+///|
+test "regression paths retain shadowed intersections and respect cutoffs" {
+  let r = @orderlens.compare(["+**", "-a*"], ["+**", "-*b"])
+  assert_eq(r.status, "equivalent")
+  let paths = r.basis.unwrap()
+  assert_eq(paths.length(), 4)
+  assert_true(paths.contains("ab"))
+  assert_true(@orderlens.compare(["+a", "+b"], [], budget=2).basis is None)
+  let left = "abcdefghijklmnop".to_array().map(c => "+" + c.to_string() + "*")
+  let right = "ABCDEFGHIJKLMNOP".to_array().map(c => "-*" + c.to_string())
+  let big = @orderlens.compare(left, right)
+  assert_true(big.optimal_before && big.basis is None)
+}

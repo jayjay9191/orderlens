@@ -126,6 +126,23 @@ for paths in [["a","a//b"],["/root"],["file name"],["a/"],["ok","x"*4097]]:
     assert job.returncode==2 and job.stdout.strip()=="null"
 print("PASS manifest errors never return partial inventories")
 
+# Independent optimizer. A bit represents one path. Prepending a rule
+# to each suffix overrides exactly its matched bits (first-match semantics).
+# Enumerate all 2**n subsequences, including the empty one, with no pruning.
+def check_optimum(report, side, filters, samples):
+    outcomes = [0]
+    for include, matches in reversed(filters):
+        hit = sum(1 << i for i,x in enumerate(samples) if matches(x))
+        outcomes += [(tail | hit) if include else (tail & ~hit) for tail in outcomes]
+    proof = report["keep_"+side]
+    assert len(proof) == len(filters) and report["optimal_"+side] is True,report
+    retained = [i for i,x in enumerate(proof) if x]
+    chosen = sum(1 << (len(filters)-1-i) for i in retained)
+    best = min(i.bit_count() for i,result in enumerate(outcomes) if result == outcomes[-1])
+    assert outcomes[chosen] == outcomes[-1] and len(retained) == best,(best,proof)
+    return retained
+
+
 # Exact finite model: literals a/b and one-character wildcards, length <= 3.
 # 'c' represents every other segment character. Only zero/one slash is possible.
 universe = ["".join(x) for n in range(1,4) for x in product("abc/", repeat=n)
@@ -136,6 +153,16 @@ rows = subprocess.run(["node","cli.cjs"],input=data,text=True,capture_output=Tru
 assert len(rows)==len(tiny)
 for t,line in zip(tiny,rows):
     r = json.loads(line)
+    # Independent mask classes include even the non-winning matches.
+    predicates = [compile_rule(rule) for rule in t]
+    def signature(x):
+        return tuple(i for i,match in enumerate(predicates) if match(x))
+    shortest = {}
+    for x in universe:
+        if signature(x):
+            shortest.setdefault(signature(x),len(x))
+    assert len(r["basis"]) == len(shortest)
+    assert {signature(x):len(x) for x in r["basis"]} == shortest
     forward = [(rule[0]=="+",compile_rule(rule)) for rule in t]
     reverse = forward[::-1]
     expected = {}
@@ -149,15 +176,8 @@ for t,line in zip(tiny,rows):
     check_cover(r)
     for side,seq in [("before",t),("after",t[::-1])]:
         filters = [(rule[0]=="+",compile_rule(rule)) for rule in seq]
-        # Independent greedy oracle: remove an entire row and replay every
-        # path, without the automaton, buckets or suffix optimization.
-        retained = list(range(len(filters)))
-        for k in reversed(range(len(filters))):
-            trial = [filters[j] for j in retained if j != k]
-            if all(decide(filters,x)[1] == decide(trial,x)[1] for x in universe):
-                retained.remove(k)
+        retained = check_optimum(r,side,filters,universe)
         proof = r["keep_"+side]
-        assert [j for j,x in enumerate(proof) if x] == retained, (seq,proof)
         final = [filters[j] for j in retained]
         for j,k in enumerate(retained):
             reduced = final[:j]+final[j+1:]
@@ -169,6 +189,82 @@ for t,line in zip(tiny,rows):
             flips = [x for x in universe if decide(filters,x)[1]!=decide(reduced,x)[1]]
             assert r["blockers_"+side][k]==blockers,(seq,k,r)
             assert len(r["deletion_"+side][k])==min(map(len,flips),default=0),(seq,k,r)
+# Longer finite lists include exclusions, overlaps, empty languages and ties.
+model_rng = random.Random(4619)
+pool = [sign+p for sign in "+-" for p in ("?", "a", "b", "a?", "?a", "??", "a/b",
+                                          "a/?", "?/b", "?/?", "b??", "???", "/a")]
+longer = [model_rng.choices(pool,k=n) for n in range(4,11) for _ in range(24)]
+data = "\n".join(json.dumps(dict(before=t,after=t[::-1])) for t in longer)
+rows = subprocess.run(["node","cli.cjs"],input=data,text=True,capture_output=True,check=True).stdout.splitlines()
+assert len(rows)==len(longer)
+for t,line in zip(longer,rows):
+    report = json.loads(line)
+    filters = [(rule[0]=="+",compile_rule(rule)) for rule in t]
+    check_optimum(report,"before",filters,universe)
+    check_optimum(report,"after",filters[::-1],universe)
+print("PASS",2*(len(tiny)+len(longer)),"optimal subsequences vs exhaustive finite models")
+
+# Seven concrete paths give a lower bound over all 256 subsequences.
+# The CLI separately checks that a five-rule solution works on all paths.
+release = ["+src/generated/public.mbt","-src/generated/**","-src/**_test.mbt",
+           "+src/*.mbt","+src/*/*.mbt","+src/*/*/**.mbt","+src/**.mbt","+LICENSE"]
+examples = ["src/generated/public.mbt","src/generated/private.mbt","src/a_test.mbt",
+            "src/main.mbt","src/parser/ast.mbt","src/net/http/parse.mbt","LICENSE"]
+keep = [0,1,2,6,7]
+request = dict(before=release,after=[release[i] for i in keep])
+result = subprocess.run(["node","cli.cjs","--check"],input=json.dumps(request),
+                        text=True,capture_output=True,check=True)
+report = json.loads(result.stdout)
+filters = [(rule[0]=="+",compile_rule(rule)) for rule in release]
+assert report["status"] == "equivalent"
+assert check_optimum(report,"before",filters,examples) == keep
+print("PASS 8 to 5 release rules, including the originally shadowed recursive glob")
+
+# Check a fixed representative suite against fresh automata. Only actions,
+# order and presence change. No edit introduces a new glob.
+mutants = [[r for i,r in enumerate(release) if bits >> i & 1] for bits in range(256)]
+for i,rule in enumerate(release):
+    flipped = ("-" if rule[0]=="+" else "+")+rule[1:]
+    mutants.append(release[:i]+[flipped]+release[i+1:])
+    for j in range(i):
+        swapped = release.copy()
+        swapped[i],swapped[j] = swapped[j],swapped[i]
+        mutants.append(swapped)
+requests = [dict(before=release,after=m) for m in mutants]
+def batch(opts,requests):
+    data = '\n'.join(map(json.dumps,requests))
+    result = subprocess.run(["node","cli.cjs",*opts],input=data,text=True,capture_output=True,check=True)
+    rows = list(map(json.loads,result.stdout.splitlines()))
+    assert len(rows)==len(requests)
+    return rows
+exact = batch([],requests)
+suite = report["basis"]
+replay = batch(["--manifest"],[dict(req,paths=suite) for req in requests])
+old = [x for x in report["examples_before"] if x]
+changed = missed = 0
+for req,target,seen in zip(requests,exact,replay):
+    assert target["status"] in ("equivalent","different")
+    new = [(rule[0]=="+",compile_rule(rule)) for rule in req["after"]]
+    def differs(x):
+        return decide(filters,x)[1]!=decide(new,x)[1]
+    assert [x for x in suite if differs(x)] == [x for x in suite if x in seen["added"]+seen["removed"]]
+    assert bool(seen["added"] or seen["removed"]) == (target["status"]=="different")
+    if target["status"]=="different":
+        changed += 1
+        missed += not any(map(differs,old))
+print("PASS",len(suite),"paths vs",len(requests),"mutations;",changed,"changes;",
+      missed,"missed by winner-only examples")
+
+
+# Each distinct prefix needs a positive rule and LICENSE is separate.
+# The last rule also exercises bit 63 in the unsigned mask.
+prefixes = "0123456789abcdefghijk"
+dense = [r for x in prefixes for r in ("+"+x,"+"+x+"?*","+"+x+"*")]+["+LICENSE"]
+plan, = batch([], [dict(before=dense,after=[])])
+assert len(dense)==64 and plan["optimal_before"]
+assert [r for r,x in zip(dense,plan["keep_before"]) if x] == ["+"+x+"*" for x in prefixes]+["+LICENSE"]
+print("PASS 64 rules to 22 independently required prefixes")
+
 # Realize every 3 x 3 graph through ordinary glob rules. Earlier exact
 # includes cancel precisely the edges absent from the graph.
 letters = "abc"

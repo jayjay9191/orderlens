@@ -84,6 +84,9 @@ jobs:
           setText('files','a'.repeat(17))
           setText('b','+**a'+'?'.repeat(16))
           if (document.getElementById('path').textContent !== 'a'.repeat(17)) throw Error('concrete change lost')
+          press(8)
+          if (!document.querySelector('#plan').textContent.includes('8 → 5 条 · 已证最少')) throw Error('minimum rules')
+          if (!document.getElementById('basis').textContent.includes('13')) throw Error('regression paths')
           document.body.setAttribute('data-verified','yes')
           </script>
           HTML

@@ -42,6 +42,8 @@ fn after_index(id : Int32, split : Int32) -> Int32 {
 pub struct Report {
   status : String
   changes : Array[Change]
+  // A shortest path for each nonempty joint match mask, when exportable.
+  basis : Array[String]?
   // Indices into changes covering all affected winners. Complete searches only.
   cover : Array[Int32]
   added : String
@@ -59,6 +61,9 @@ pub struct Report {
   blockers_after : Array[Array[Int32]]
   deletion_before : Array[String]
   deletion_after : Array[String]
+  // True only with a proof of minimum retained line count in original order.
+  optimal_before : Bool
+  optimal_after : Bool
   keep_before : Array[String]
   keep_after : Array[String]
   states : Int32
@@ -255,10 +260,12 @@ pub fn compare(
   before : Array[String],
   after : Array[String],
   budget~ : Int32 = 20000,
+  reduction_budget~ : Int32 = 500000,
 ) -> Report {
   let blank : Report = {
     status: "invalid",
     changes: [],
+    basis: None,
     cover: [],
     added: "",
     removed: "",
@@ -275,13 +282,19 @@ pub fn compare(
     blockers_after: [],
     deletion_before: [],
     deletion_after: [],
+    optimal_before: false,
+    optimal_after: false,
     keep_before: [],
     keep_after: [],
     states: 0,
   }
   let split = before.length()
   let count = split + after.length()
-  if count > 64 || budget < 1 || budget > 50000 {
+  if count > 64 ||
+    budget < 1 ||
+    budget > 50000 ||
+    reduction_budget < 0 ||
+    reduction_budget > 4000000 {
     return blank
   }
   guard compile(before + after) is Some(p) else { return blank }
@@ -293,6 +306,7 @@ pub fn compare(
   let reached = Array::make(count, "")
   let deletion = Array::make(count, "")
   let won : Array[Array[Int32]] = Array::makei(count, _ => [])
+  let signatures : Map[UInt64, Int32] = Map([])
   let blocks = Array::makei(count, _ => Array::make(count, false))
   let mut result = { ..blank, status: "equivalent", }
   // Slot zero represents the default decision on either side.
@@ -305,14 +319,20 @@ pub fn compare(
     let state = nodes[head].state
     if !state.boundary {
       let (a, b, alt_a, alt_b) = p.winners(state.active, split)
-      // Collect actual preceding winners, not merely intersecting rules.
+      // Include shadowed matches. The first BFS representative of a mask
+      // suffices for all reorderings and subsequences of these patterns.
+      let mut mask = 0UL
       for pos in state.active {
         if p.code[pos] is End(id) {
+          mask = mask | (1UL << id)
           let winner = if id < split { a } else { b }
           if winner != id {
             blocks[id][winner] = true
           }
         }
+      }
+      if mask != 0UL && !signatures.contains(mask) {
+        signatures[mask] = head
       }
       if a >= 0 {
         won[a].push(head)
@@ -419,6 +439,12 @@ pub fn compare(
       }
     }
   }
+  let optimal_before = p.minimize(
+    signatures, chosen, 0, split, reduction_budget,
+  )
+  let optimal_after = p.minimize(
+    signatures, chosen, split, count, reduction_budget,
+  )
   // Dropping a prefix can expose a shorter witness for a retained rule.
   // Replay the existing BFS with only retained terminals enabled.
   let keep = Array::make(count, "")
@@ -463,6 +489,9 @@ pub fn compare(
     ..result,
     states: nodes.length(),
     cover: minimum_cover(result.changes, split, after.length()),
+    basis: regression_basis(nodes, signatures),
+    optimal_before,
+    optimal_after,
     keep_before: keep[:split].to_owned(),
     keep_after: keep[split:].to_owned(),
     deletion_before: deletion[:split].to_owned(),
