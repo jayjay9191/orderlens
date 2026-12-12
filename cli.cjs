@@ -2,20 +2,25 @@
 const api = require('./_build/js/release/build/bridge/bridge.js')
 const input = require('node:readline').createInterface({input:process.stdin, crlfDelay:Infinity})
 const flag = process.argv[2]
-if (process.argv.length !== 2 && (process.argv.length !== 3 || !['--check','--no-expand','--manifest'].includes(flag))) {
-  console.error("usage: node cli.cjs [--check|--no-expand|--manifest]"); process.exit(2)
+const inventory = flag === '--manifest' || flag === '--check-manifest'
+if (process.argv.length !== 2 && (process.argv.length !== 3 || !inventory && !['--check','--no-expand'].includes(flag))) {
+  console.error("usage: node cli.cjs [--check|--no-expand|--manifest|--check-manifest]"); process.exit(2)
 }
 let seen = false
 input.on('line', line => {
   if (!line.trim()) return
   seen = true
-  const output = flag === '--manifest' ? api.manifest(line) : api.run(line)
+  const output = inventory ? api.manifest(line) : api.run(line)
   console.log(output)
-  if (flag === '--manifest') {
-    if (output === 'null') process.exitCode = 2
+  const report = JSON.parse(output)
+  if (inventory) {
+    if (!report) process.exitCode = 2
+    else if (flag === '--check-manifest') {
+      if (report.added.length || report.removed.length) process.exitCode ||= 1
+      else if (!report.unchanged) process.exitCode = 2
+    }
     return
   }
-  const report = JSON.parse(output)
   const verdict = report?.status
   const expansionOnly = flag === '--no-expand'
   const unknown = expansionOnly && verdict === 'different_partial' && !report.added

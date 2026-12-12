@@ -26,6 +26,8 @@ jobs:
       - run: node demo/build.cjs
       - run: python verify.py
       - run: moon package
+      - name: Reject unexpected files in the actual MoonBit package
+        run: python check_zip.py release.rules _build/publish/*.zip
       - run: python field.py --archive _build/publish/*.zip
       - name: Verify extracted package outside checkout
         shell: bash
@@ -58,6 +60,12 @@ jobs:
           const plan = document.querySelector('#plan textarea')
           if (plan.value !== '+src/**\n+docs/**') throw Error('joint reduction')
           if (document.getElementById('save').disabled) throw Error('no export')
+          document.querySelectorAll('nav button')[6].click()
+          if (document.querySelectorAll('#directions tbody tr').length !== 4) throw Error('rule pairs')
+          const input = document.getElementById('a')
+          input.value = '+' + String.fromCharCode(0xd800)
+          input.dispatchEvent(new Event('input'))
+          if (!document.getElementById('save').disabled || document.querySelector('#directions table')) throw Error('stale result')
           document.body.setAttribute('data-verified','yes')
           </script>
           HTML

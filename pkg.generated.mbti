@@ -14,11 +14,20 @@ pub fn compare(Array[String], Array[String], budget? : Int32) -> Report
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub struct Change {
+  before : Int32
+  after : Int32
+  included : Bool
+  path : String
+}
+
 #derive(@debug.Debug, @json.ToJson)
 pub struct Manifest {
   added : Array[String]
   removed : Array[String]
   unchanged : Int32
+  changed_counts : Array[Array[Int32]]
   deletion_counts_before : Array[Int32]
   deletion_counts_after : Array[Int32]
 }
@@ -26,6 +35,7 @@ pub struct Manifest {
 #derive(@debug.Debug, @json.ToJson)
 pub struct Report {
   status : String
+  changes : Array[Change]
   added : String
   removed : String
   witness : String

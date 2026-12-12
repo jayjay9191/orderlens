@@ -1,31 +1,38 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OrderLens · 规则差异实验室</title>
 <style>[hidden]{display:none!important}:root{--bg:#f6f6f0;--panel:#fff;--ink:#192336;--muted:#596777;--accent:#4438bf;--line:#d8dadf;--warn:#ba4320}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Segoe UI","Microsoft YaHei",sans-serif}main{width:min(1020px,92%);margin:auto;padding:28px 0}header,.line,nav,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{border-bottom:1px solid var(--line);padding-bottom:19px}header b{font-size:21px;letter-spacing:-.5px}header b:before{content:"";display:inline-block;width:16px;height:16px;background:var(--accent);border-radius:10px 0 10px 0;vertical-align:baseline;margin-right:9px}small,footer,p{color:var(--muted)}small,footer{font-size:13px}h1{font-size:clamp(28px,4vw,46px);line-height:1.2;letter-spacing:-1.5px;margin:30px 0 9px}p{margin:0 0 22px}nav{justify-content:flex-start;gap:8px;margin-bottom:16px}button,input,textarea,label{font:inherit;color:inherit}button,.file{font-size:14px;font-weight:600;border-radius:8px;padding:8px 15px;background:transparent;border:1px solid var(--line);cursor:pointer}button:hover,.file:hover,button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}button.solid{background:var(--accent);border-color:var(--accent);color:var(--bg)}button:disabled{opacity:.5;cursor:default}section{padding:22px;background:var(--panel);border:1px solid var(--line);border-radius:16px;margin-bottom:16px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.metric{font-size:clamp(24px,3.3vw,38px);line-height:1.3;font-weight:700;color:var(--accent);overflow-wrap:anywhere}footer{margin:22px 0 0}#error{color:var(--warn)}:focus-visible{outline:3px solid var(--accent);outline-offset:3px}@media(max-width:640px){.grid{grid-template-columns:1fr;gap:0}main{padding:16px 0}section{padding:14px}header small{font-size:11px}button,.file{padding:8px 10px}}
-textarea{resize:vertical;display:block;width:100%;padding:12px 16px;margin-top:12px;min-height:125px;border-radius:8px;background:#f6f7fa;border:0;font-size:18px;line-height:1.7;letter-spacing:.4px}label{font-weight:700}section strong{color:var(--accent)}#fixtures{border-top:1px solid var(--line);margin-top:15px;padding-top:12px;overflow-wrap:anywhere}.test{display:flex;justify-content:space-between;gap:12px;padding:4px 0;font-size:14px}.dead{color:var(--warn)}#result{border-left:5px solid var(--accent)}.grid>*{min-width:0}#plan{margin-top:12px;overflow-wrap:anywhere}#plan article{background:#f4f4fc;padding:14px;border-radius:10px;margin-bottom:6px}#plan summary{cursor:pointer;color:var(--accent);font-weight:600}#plan textarea{font-weight:400;min-height:74px;font-size:15px}#plan small{display:block;margin:6px 0}</style>
-<main><header><b>OrderLens</b><small>MOONBIT　/　PATH RULES　　04</small></header>
+textarea{resize:vertical;display:block;width:100%;padding:12px 16px;margin-top:12px;min-height:125px;border-radius:8px;background:#f6f7fa;border:0;font-size:18px;line-height:1.7;letter-spacing:.4px}label{font-weight:700}section strong{color:var(--accent)}#fixtures{border-top:1px solid var(--line);margin-top:15px;padding-top:12px;overflow-wrap:anywhere}.test{display:flex;justify-content:space-between;gap:12px;padding:4px 0;font-size:14px}.dead{color:var(--warn)}#result{border-left:5px solid var(--accent)}.grid>*{min-width:0}#plan{margin-top:12px;overflow-wrap:anywhere}#plan article{background:#f4f4fc;padding:14px;border-radius:10px;margin-bottom:6px}#plan summary{cursor:pointer;color:var(--accent);font-weight:600}#plan textarea{font-weight:400;min-height:74px;font-size:15px}#plan small{display:block;margin:6px 0}#directions{overflow-wrap:anywhere}#directions table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:14px;margin-top:16px;text-align:left}#directions th,#directions td{padding:8px 4px;border-bottom:1px solid var(--line)}#directions th{font-weight:500;color:var(--muted)}#directions th:nth-child(2){width:38%}#directions th:last-child,#directions td:last-child{text-align:right}#directions td:first-child{color:var(--accent);font-weight:600}#directions td.dead{color:var(--warn)}@media(max-width:640px){#directions table{font-size:13px}#directions th:nth-child(2){width:31%}}</style>
+<main><header><b>OrderLens</b><small>MOONBIT　/　PATH RULES　　05</small></header>
 <h1>改了规则，哪些文件会受影响？</h1><p>按顺序匹配，首条生效。+ 纳入，- 排除，默认排除。用半角符号，每行一条。</p>
-<nav><button>打包目录误入</button><button>两条规则联合覆盖</button><button>跨层匹配</button><button>目录迁移</button><button>能删哪一条？</button><button>批量精简</button></nav>
+<nav><button>打包目录误入</button><button>两条规则联合覆盖</button><button>跨层匹配</button><button>目录迁移</button><button>能删哪一条？</button><button>批量精简</button><button>发布清单审查</button></nav>
 <div class="grid"><section><label for="a">原规则</label><textarea id="a" spellcheck="false"></textarea></section><section><label for="b">新规则</label><textarea id="b" spellcheck="false"></textarea></section></div>
 <section id="result" aria-live="polite"><div class="line"><small id="title"></small><small id="states"></small></div>
-<div id="path" class="metric"></div><div id="info"></div><div id="directions" style="overflow-wrap:anywhere"></div><small style="display:block;margin-top:12px" id="note">单删结果不能叠加。下方方案按原顺序保留规则，保证纳入结果不变。</small>
+<div id="path" class="metric"></div><div id="info"></div><div id="directions"></div><small style="display:block;margin-top:12px" id="note">单删结果不能叠加。下方方案按原顺序保留规则，保证纳入结果不变。</small>
 <div id="plan" class="grid"></div><div id="fixtures" class="grid"></div></section>
 <div class="line"><button id="save" class="solid">导出回归样例 ↓</button><small>* 匹配单层内任意长度　? 单个非斜杠字符　** 可跨层</small></div>
 <section style="margin-top:16px"><details id="manifest"><summary style="cursor:pointer">核对文件清单 · 粘贴 git ls-files 输出</summary>
 <label for="files">每行一个相对路径</label><textarea spellcheck="false" id="files">build/main.js
 lib/config.mbt
 src/parser.mbt
+docs/guide.md
 README.md</textarea>
 <div id="inventory" style="overflow-wrap:anywhere;white-space:pre-wrap" aria-live="polite"></div>
-</details></section><footer>相对路径仅支持英文字母、数字、点、下划线、短横线及斜杠。斜杠按字面匹配。<span>离线计算 · 0.4.0</span></footer></main>
+</details></section><footer>相对路径仅支持英文字母、数字、点、下划线、短横线及斜杠。斜杠按字面匹配。<span>离线计算 · 0.5.0</span></footer></main>
 <script>const $ = id => document.getElementById(id);
 const api = (()=>{const exports={}; /* CORE */
 return exports})();
 function mark(i){document.querySelectorAll('nav button').forEach((b,j)=>b.setAttribute('aria-pressed',j===i))}
 function download(data, name){const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500)}
-const presets=[['-build/**\n+**','+**\n-build/**'],['+a\n-a?*\n+a*','+a'],['+src/*.mbt','+src/**.mbt'],['+src/**','+lib/**'],['+src/**\n+src/**\n+docs/**','+src/**\n+docs/**'],['-build/**\n-build/**\n+src/**\n+src/**\n+**','-build/**\n+**']]
+const presets=[['-build/**\n+**','+**\n-build/**'],['+a\n-a?*\n+a*','+a'],['+src/*.mbt','+src/**.mbt'],['+src/**','+lib/**'],['+src/**\n+src/**\n+docs/**','+src/**\n+docs/**'],['-build/**\n-build/**\n+src/**\n+src/**\n+**','-build/**\n+**'],['-build/**\n-tmp/**\n+docs/**\n+src/**','+build/**\n+tmp/**\n+lib/**\n+src/**']]
 function check(){
-  const read=id=>$(id).value.split(/\r?\n/).filter(s=>s!=='')
+  $('save').disabled=true
+  $('save').onclick=null
+  const read=id=>{
+    const lines=$(id).value.split(/\r?\n/)
+    if(lines.at(-1)==='')lines.pop()
+    return lines
+  }
   const input={before:read('a'),after:read('b')}
-  const r=JSON.parse(api.run(JSON.stringify(input)))
+  const r=JSON.parse(api.run(JSON.stringify(input)))??{status:'invalid',states:0}
   const full=['different','equivalent'].includes(r.status)
   $('fixtures').replaceChildren()
   $('plan').replaceChildren()
@@ -34,7 +41,7 @@ function check(){
   $('title').textContent=({different:'最短反例',different_partial:'已找到反例 · 搜索未完成',equivalent:'完整搜索',invalid:'无法比较',limit:'未得出结论'})[r.status]
   $('path').textContent=r.witness||({equivalent:'纳入结果一致',invalid:'请检查规则格式与长度',limit:'已达到搜索上限'})[r.status]
   const text=(i,yes)=>(i<0?'默认':'第 '+(i+1)+' 条')+(yes?'纳入':'排除')
-  $('info').textContent=r.witness?'原规则 · '+text(r.before,r.before_included)+'　→　新规则 · '+text(r.after,r.after_included):full?'在当前路径语法范围内，两组规则接受相同的路径。':'最多合计 64 条，每条模式 1–128 个字符。不支持连续三个星号。'
+  $('info').textContent=r.witness?'原规则 · '+text(r.before,r.before_included)+'　→　新规则 · '+text(r.after,r.after_included):full?'在当前路径语法范围内，两组规则接受相同的路径。':'最多合计 64 条，每条模式 1–128 个字符。请检查空行、连续三个星号和非 ASCII 字符。'
   $('fixtures').hidden=$('note').hidden=!full
   if($('manifest').open)input.paths=read('files')
   const inventory=input.paths?JSON.parse(api.manifest(JSON.stringify(input))):undefined
@@ -81,14 +88,54 @@ function check(){
     if(kept.length && dropped.length && input[key].length<=5)card.querySelector('details').open=true
     $('plan').append(card)
   }
-  $('directions').textContent=[r.added?'新增 · '+r.added:'',r.removed?'移除 · '+r.removed:''].filter(Boolean).join('　')
+  const list=$('directions')
+  list.replaceChildren()
+  if(inventory===null&&full){
+    const error=document.createElement('div')
+    error.className='dead'
+    error.textContent='清单无效，导出已停用。请在下方核对路径和空行。'
+    list.append(error)
+  }
+  if(r.changes?.length){
+    const table=document.createElement('table')
+    const header=table.createTHead().insertRow()
+    for(const label of ['变化','最短反例','原规则','新规则',...(inventory?['清单项']:[])]){
+      const cell=document.createElement('th')
+      cell.scope='col';cell.textContent=label;header.append(cell)
+    }
+    const body=table.createTBody()
+    const rule=i=>i<0?'默认':'第 '+(i+1)+' 条'
+    for(const c of r.changes.slice(0,12)){
+      const row=body.insertRow()
+      const kind=row.insertCell()
+      kind.textContent=c.included?'新增':'移除'
+      if(!c.included)kind.className='dead'
+      row.insertCell().textContent=c.path
+      row.insertCell().textContent=rule(c.before)
+      row.insertCell().textContent=rule(c.after)
+      if(inventory)row.insertCell().textContent=inventory.changed_counts[c.before+1][c.after+1]
+    }
+    const caption=document.createElement('small')
+    caption.textContent=(full?'共 ':'已找到 ')+r.changes.length+' 组变化'
+      +(r.changes.length>12?'，仅显示前 12 组':'')
+      +(inventory?'。清单为 0 表示该变化尚未影响现有文件。':inventory===null?'。':'。展开文件清单可核对实际影响。')
+    list.append(table,caption)
+  }
   if($('manifest').open){
-    $('inventory').textContent=inventory?['新增 '+inventory.added.length+'　移除 '+inventory.removed.length+'　未变化 '+inventory.unchanged,...inventory.added.slice(0,10).map(x=>'+ '+x),...inventory.removed.slice(0,10).map(x=>'- '+x),'每类最多预览 10 项，导出包含完整结果。'].join('\n'):'无法核对，请检查规则、路径字符和清单规模。'
+    $('inventory').textContent=inventory?['新增 '+inventory.added.length+'　移除 '+inventory.removed.length+'　未变化 '+inventory.unchanged,...inventory.added.slice(0,10).map(x=>'+ '+x),...inventory.removed.slice(0,10).map(x=>'- '+x),'每类最多预览 10 项，导出包含完整结果。'].join('\n'):'无法核对，请检查规则、清单空行、路径字符和清单规模。'
   }
   $('save').disabled=!full||inventory===null
-  $('save').onclick=()=>download(JSON.stringify({input,report:r,inventory,simplified},null,2),'orderlens.json')
+  if(!$('save').disabled)$('save').onclick=()=>download(JSON.stringify({input,report:r,inventory,simplified},null,2),'orderlens.json')
 }
-function preset(i){mark(i);$('a').rows=i===5?5:3;$('a').value=presets[i][0];$('b').value=presets[i][1];check()}
+function preset(i){
+  mark(i)
+  if(i===6)$('manifest').open=true
+  for(const [j,id] of ['a','b'].entries()){
+    $(id).value=presets[i][j]
+    $(id).rows=Math.max(3,$(id).value.split('\n').length)
+  }
+  check()
+}
 document.querySelectorAll('nav button').forEach((b,i)=>b.onclick=()=>preset(i))
 for(const id of ['a','b'])$(id).oninput=()=>{mark(-1);check()}
 $('files').oninput=check

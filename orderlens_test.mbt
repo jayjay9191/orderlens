@@ -176,3 +176,49 @@ test "reverse reduction uses the final suffix, not the next original match" {
   let shorter = @orderlens.compare(["+?", "+**"], [])
   assert_eq(shorter.keep_before, ["", "a"])
 }
+
+///|
+test "shortest change per winner pair including both default edges" {
+  let before = ["-build/**", "-tmp/**", "+docs/**", "+src/**"]
+  let after = ["+build/**", "+tmp/**", "+lib/**", "+src/**"]
+  let r = @orderlens.compare(before, after)
+  assert_eq(r.changes.length(), 4)
+  assert_eq(r.changes.map(c => c.path), ["lib/a", "tmp/a", "docs/a", "build/a"])
+  assert_eq(r.changes.map(c => c.before), [-1, 1, 2, 0])
+  assert_eq(r.changes.map(c => c.after), [2, 1, -1, 0])
+  assert_eq(r.changes.map(c => c.included), [true, true, false, true])
+  let m = @orderlens.audit(before, after, [
+    "build/x", "build/x", "lib/a", "docs/a", "src/a", "other",
+  ]).unwrap()
+  assert_eq(m.changed_counts[1][1], 2)
+  assert_eq(m.changed_counts[0][3], 1)
+  assert_eq(m.changed_counts[3][0], 1)
+  assert_eq(m.changed_counts[2][2], 0)
+  assert_eq(m.unchanged, 2)
+}
+
+///|
+test "different winners with identical actions are not changes" {
+  let r = @orderlens.compare(["+a", "+**"], ["+**"])
+  assert_eq(r.changes.length(), 0)
+  let partial = @orderlens.compare(["+a", "+b"], [], budget=2)
+  assert_eq(partial.status, "different_partial")
+  assert_eq(partial.changes.map(c => c.path), ["a"])
+}
+
+///|
+test "prefix cache survives backtracking, dead branches, duplicates and strict validation" {
+  let paths = ["ab/c", "ab", "ab/d", "a", "a/b", "a/b", "ab/d/e", "x", "x/yz"]
+  let rules = ["+ab", "+ab/d", "+a/*"]
+  let m = @orderlens.audit(rules, [], paths).unwrap()
+  assert_eq(m.removed, ["ab", "ab/d", "a/b", "a/b"])
+  assert_eq(m.unchanged, 5)
+  for bad in ["x/yz?", "x/yz🐈", "ab/c//d", "ab/d/"] {
+    assert_true(@orderlens.audit(rules, [], paths + [bad]) is None)
+  }
+  let long = String::from_array(Array::make(4096, 'a'))
+  assert_eq(
+    @orderlens.audit(["+*"], [], [long, long, "a"]).unwrap().removed.length(),
+    3,
+  )
+}

@@ -4,6 +4,8 @@ pub struct Manifest {
   added : Array[String]
   removed : Array[String]
   unchanged : Int32
+  // Changed files by (old winner + 1, new winner + 1), including defaults.
+  changed_counts : Array[Array[Int32]]
   deletion_counts_before : Array[Int32]
   deletion_counts_after : Array[Int32]
 }
@@ -25,7 +27,7 @@ pub fn audit(
   let ids : Map[Array[Int32], Int32] = Map([])
   ids[start] = 0
   let states = [start]
-  let edges : Map[(Int32, Char), Int32] = Map([])
+  let edges : Map[Int32, Int32] = Map([])
   let mut stored = start.length()
   let decisions : Map[Int32, (Int32, Int32, Int32, Int32)] = Map([])
   let deletion_counts_before = Array::make(before.length(), 0)
@@ -33,6 +35,13 @@ pub fn audit(
   let added = []
   let removed = []
   let mut unchanged = 0
+  let changed_counts = Array::makei(before.length() + 1, _ => {
+    Array::make(after.length() + 1, 0)
+  })
+  // The last validated path is ASCII. Reuse its DFA state at each shared
+  // prefix without sorting, so duplicates and input order are preserved.
+  let prefix_states = Array::make(4097, 0)
+  let mut previous = ""
   let mut work = 0
   for path in paths {
     if path.is_empty() ||
@@ -42,21 +51,32 @@ pub fn audit(
       path.contains("//") {
       return None
     }
-    let mut state = 0
-    for c in path {
+    // Charge the original character budget even when a prefix is cached.
+    work += path.length()
+    if work > 20000000 {
+      return None
+    }
+    let mut shared = 0
+    while shared < previous.length() &&
+          shared < path.length() &&
+          previous[shared] == path[shared] {
+      shared += 1
+    }
+    let mut state = prefix_states[shared]
+    for i in shared..<path.length() {
+      guard path[i].to_char() is Some(c) else { return None }
       if c != '/' && !alphabet.contains_char(c) {
         return None
       }
-      work += 1
-      if work > 20000000 {
-        return None
-      }
       if states[state].is_empty() {
+        prefix_states[i + 1] = state
         continue
       }
-      let key = (state, c)
+      // ASCII codes fit in seven bits. At most 200001 states are interned.
+      let key = state * 128 + c.to_int()
       if edges.get(key) is Some(next) {
         state = next
+        prefix_states[i + 1] = state
         continue
       }
       work += states[state].length()
@@ -76,7 +96,9 @@ pub fn audit(
         ids[next] = state
       }
       edges[key] = state
+      prefix_states[i + 1] = state
     }
+    previous = path
     let (a, b, alt_a, alt_b) = match decisions.get(state) {
       Some(ids) => ids
       None => {
@@ -95,16 +117,20 @@ pub fn audit(
     }
     if left == right {
       unchanged += 1
-    } else if left {
-      removed.push(path)
     } else {
-      added.push(path)
+      changed_counts[a + 1][after_index(b, before.length()) + 1] += 1
+      if left {
+        removed.push(path)
+      } else {
+        added.push(path)
+      }
     }
   }
   Some({
     added,
     removed,
     unchanged,
+    changed_counts,
     deletion_counts_before,
     deletion_counts_after,
   })

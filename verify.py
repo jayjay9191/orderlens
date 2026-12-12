@@ -1,6 +1,7 @@
 """Independent full-match regex oracle. Run from this repo after the JS build."""
 from itertools import product
-import json, random, re, subprocess
+import json, random, re, subprocess, sys, tempfile, zipfile
+from pathlib import Path
 
 rng = random.Random(202612)
 patterns = ["a", "b", "*", "**", "?", "a*", "*b", "a?b", "a/**", "**/a",
@@ -29,6 +30,11 @@ rechecks = []
 for case, raw in zip(cases,rows):
     r = json.loads(raw)
     a,b = [[(s[0]=="+",compile_rule(s)) for s in case[key]] for key in ["before","after"]]
+    changes = {(c["before"],c["after"]): c["path"] for c in r["changes"]}
+    assert len(changes) == len(r["changes"])
+    for c in r["changes"]:
+        assert decide(a,c["path"]) == (c["before"], not c["included"])
+        assert decide(b,c["path"]) == (c["after"], c["included"])
     witness = r["witness"]
     assert r["status"] == ("different" if witness else "equivalent"), (case,r)
     for key, target in [("added", (False, True)), ("removed", (True, False))]:
@@ -65,6 +71,7 @@ for case, raw in zip(cases,rows):
                 if filters[k][1](path):
                     assert winner in r["blockers_"+side][k],(case,r,path)
         if left != right:
+            assert len(changes[i,j]) <= len(path)
             direction = r["added" if right else "removed"]
             assert direction and witness and len(path)>=len(direction)>=len(witness), (case,r,path)
         for k,key in [(i,"examples_before"),(j,"examples_after")]:
@@ -94,6 +101,7 @@ files = [f"project/long/hierarchical/prefix/packages/17/module{i}.mbt" for i in 
 test = subprocess.run(["node","cli.cjs","--manifest"],input=json.dumps(dict(before=filters,after=[],paths=files)),
                       text=True,capture_output=True,check=True)
 assert json.loads(test.stdout)==dict(added=[],removed=files,unchanged=0,
+    changed_counts=[[16000 if i==18 else 0] for i in range(31)],
     deletion_counts_before=[16000 if i==17 else 0 for i in range(30)],deletion_counts_after=[])
 print("PASS shared prefixes, 16000 files and 30 filters")
 
@@ -113,6 +121,16 @@ rows = subprocess.run(["node","cli.cjs"],input=data,text=True,capture_output=Tru
 assert len(rows)==len(tiny)
 for t,line in zip(tiny,rows):
     r = json.loads(line)
+    forward = [(rule[0]=="+",compile_rule(rule)) for rule in t]
+    reverse = forward[::-1]
+    expected = {}
+    for path in universe:  # all match classes, in increasing length
+        i,old = decide(forward,path)
+        j,new = decide(reverse,path)
+        if old != new:
+            expected.setdefault((i,j), (len(path),new))
+    actual = {(c["before"],c["after"]):(len(c["path"]),c["included"]) for c in r["changes"]}
+    assert actual == expected and len(actual)==len(r["changes"]), (t,actual,expected)
     for side,seq in [("before",t),("after",t[::-1])]:
         filters = [(rule[0]=="+",compile_rule(rule)) for rule in seq]
         # Independent greedy oracle: remove an entire row and replay every
@@ -135,6 +153,7 @@ for t,line in zip(tiny,rows):
             flips = [x for x in universe if decide(filters,x)[1]!=decide(reduced,x)[1]]
             assert r["blockers_"+side][k]==blockers,(seq,k,r)
             assert len(r["deletion_"+side][k])==min(map(len,flips),default=0),(seq,k,r)
+print("PASS",len(tiny),"complete rule-pair maps and shortest lengths")
 print("PASS",len(tiny)*2,"joint reductions and shortest retained witnesses")
 print("PASS exact finite model", len(tiny)*2*3, "single-rule deletions and blocker sets")
 
@@ -149,3 +168,25 @@ for rows in [("{}",'{"before":[],"after":["+a"]}'),('{"before":[],"after":["+a"]
     p=subprocess.run(["node","cli.cjs","--no-expand"],input="\n".join(rows),text=True,capture_output=True)
     assert p.returncode==2
 print("PASS 8 no-expansion CI checks including both cutoffs and mixed batches")
+
+# Inventory gates fail on any change. An empty list is not a passing check.
+stable = json.dumps(dict(before=["+a"],after=["+**"],paths=["a"]))
+change = json.dumps(dict(before=["+a"],after=["+**"],paths=["b"]))
+empty = json.dumps(dict(before=[],after=[],paths=[]))
+for rows,expected in [([stable],0),([change],1),([empty],2),([empty,change],2),
+                      ([change,"{}"],2),([],2)]:
+    job = subprocess.run(["node","cli.cjs","--check-manifest"],
+                         input="\n".join(rows),text=True,capture_output=True)
+    assert job.returncode==expected,(job,expected)
+with tempfile.TemporaryDirectory() as tmp:
+    z = Path(tmp)/"candidate.zip"
+    for names,expected in [(["demo/index.html"],0),(["demo/index.html","demo/debug.log"],1),
+                           ([],2),(["./main.mbt"],2),(["a b.mbt"],2)]:
+        with zipfile.ZipFile(z,"w") as package:
+            for name in names:
+                package.writestr(name,b"example")
+        job = subprocess.run([sys.executable,"check_zip.py","release.rules",str(z)],
+                             text=True,capture_output=True)
+        assert job.returncode==expected,(job,expected)
+        if expected==1: assert json.loads(job.stdout)["unexpected"]==["demo/debug.log"]
+print("PASS 6 inventory exits and 5 ZIPs including a deliberately added debug file")

@@ -4,11 +4,28 @@
 
 [![verify](https://github.com/jayjay9191/orderlens/actions/workflows/verify.yml/badge.svg)](https://github.com/jayjay9191/orderlens/actions/workflows/verify.yml)
 
+## 0.5.0 · 解释每一类变更，拦住误打包文件
+
+打开离线演示，选“发布清单审查”。旧规则排除构建目录和临时目录，新规则把它们都纳入了。只看最短新增路径 `lib/a` 很容易漏掉这两项。现在同一次搜索给出四个最短示例，分别是 `lib/a`、`tmp/a`、`docs/a` 和 `build/a`。即便当前清单中没有临时文件，也能看到将来可能误收的路径。
+
+![离线演示](demo/preview.png)
+
+`changes` 按新旧首个命中行的组合保留一条最短路径。`before` 和 `after` 从 0 编号，-1 表示默认排除，`included` 表示新决定。`different_partial` 只列出搜索已发现的组合。清单的 `changed_counts[i+1][j+1]` 统计这一组合实际改变的条目数，重复条目分别计数。
+
+```sh
+moon build --target js --release
+moon package
+python check_zip.py release.rules _build/publish/*.zip
+node bench.cjs
+```
+
+在 Bash 下运行以上命令。检查器逐行读取允许清单，直接核对 ZIP 中的文件名。放入额外的 `demo/debug.log` 后会列出该路径并返回 1。它不检查文件内容和缺失项。也可向 `node cli.cjs --check-manifest` 逐行输入带 `before`、`after`、`paths` 数组的 JSON。清单无增减返回 0，有增减返回 1，输入无效或清单为空返回 2。
+
+清单扫描复用相邻路径的公共前缀状态，不重排输入。用 `node bench.cjs /path/to/previous-bridge.cjs` 可在同一进程对比两版 JS 桥，分别测量 16,000 条共享前缀与混合路径、30 条规则的耗时中位数。性能取决于路径分布。
+
 ## 0.4.0 · 哪些规则能一起删
 
 演示中点“批量精简”。原策略先排除构建目录，再纳入源码和其他文件。只保留第 1、5 条就能产生相同结果。继续删掉第 1 条会误收 `build/a`，删掉第 5 条则漏收 `a`。导出 JSON 的 `simplified` 给出两侧精简列表。
-
-![离线演示](demo/preview.png)
 
 用 `node cli.cjs` 输入一行就能重现：
 

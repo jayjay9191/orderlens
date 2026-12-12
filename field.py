@@ -38,6 +38,17 @@ if len(sys.argv)==3 and sys.argv[1]=="--archive":
     assert row["added"]==tests and not row["removed"]
     assert row["deletion_counts_before"]==[len(tests),len(sources)-len(tests)]
     assert row["deletion_counts_after"]==[len(sources),0]
+    # Mutate a private copy only. The actual package should pass, this one must fail.
+    import shutil, tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        candidate = Path(tmp)/"candidate.zip"
+        shutil.copyfile(sys.argv[2], candidate)
+        with zipfile.ZipFile(candidate,"a") as out:
+            out.writestr("demo/debug.log", b"development build")
+        job = subprocess.run([sys.executable,"check_zip.py","release.rules",str(candidate)],
+                             text=True,capture_output=True)
+        assert job.returncode == 1 and json.loads(job.stdout)["unexpected"] == ["demo/debug.log"],job
+    print("PASS rejected extra demo/debug.log in a copy of the actual package")
     print("PASS actual package",len(paths),"files, simulated reorder includes",tests)
     sys.exit(0)
 
@@ -72,6 +83,12 @@ for repo,sha in repos.items():
             counts=[len(base ^ selected(rules[:k]+rules[k+1:],paths)) for k in range(len(rules))]
             assert counts==r["deletion_counts_"+side],(repo,rules,counts,r)
         added,removed = new-old,old-new
+        matrix=[[0]*(len(b)+1) for _ in range(len(a)+1)]
+        for path in added | removed:
+            i,j = [next((k+1 for k,rule in enumerate(rules)
+                         if selected(["+"+rule[1:]],[path])),0) for rules in (a,b)]
+            matrix[i][j] += 1
+        assert matrix == r["changed_counts"]
         assert r["added"]==[p for p in paths if p in added]
         assert r["removed"]==[p for p in paths if p in removed]
         assert r["unchanged"]==len(paths)-len(new^old)

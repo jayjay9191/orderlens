@@ -17,10 +17,31 @@ priv struct Program {
 }
 
 ///|
+/// One shortest distinguishing path per changed pair of first-match rules.
+#derive(ToJson, Debug, Eq)
+pub struct Change {
+  before : Int32
+  after : Int32
+  included : Bool
+  path : String
+}
+
+///|
+/// The second rule list uses global IDs inside Program, local IDs outside.
+fn after_index(id : Int32, split : Int32) -> Int32 {
+  if id < 0 {
+    -1
+  } else {
+    id - split
+  }
+}
+
+///|
 /// Indexes are zero based. -1 denotes the default.
 #derive(ToJson, Debug)
 pub struct Report {
   status : String
+  changes : Array[Change]
   added : String
   removed : String
   witness : String
@@ -235,6 +256,7 @@ pub fn compare(
 ) -> Report {
   let blank : Report = {
     status: "invalid",
+    changes: [],
     added: "",
     removed: "",
     witness: "",
@@ -270,8 +292,8 @@ pub fn compare(
   let won : Array[Array[Int32]] = Array::makei(count, _ => [])
   let blocks = Array::makei(count, _ => Array::make(count, false))
   let mut result = { ..blank, status: "equivalent", }
-  let mut added = ""
-  let mut removed = ""
+  // Slot zero represents the default decision on either side.
+  let seen = Array::makei(split + 1, _ => Array::make(after.length() + 1, false))
   let mut head = 0
   let mut work = 0
   let mut stored = start.length()
@@ -311,29 +333,27 @@ pub fn compare(
       if b >= 0 && deletion[b] == "" && right != p.includes(alt_b) {
         deletion[b] = trace(nodes, head)
       }
-      if left && !right && removed == "" {
-        removed = trace(nodes, head)
-      }
-      if right && !left && added == "" {
-        added = trace(nodes, head)
-      }
-      if left != right && result.status == "equivalent" {
-        result = {
-          ..blank,
-          status: "different",
-          witness: if left {
-            removed
-          } else {
-            added
-          },
-          before: a,
-          after: if b < 0 {
-            -1
-          } else {
-            b - split
-          },
-          before_included: left,
-          after_included: right,
+      let j = after_index(b, split)
+      if left != right && !seen[a + 1][j + 1] {
+        seen[a + 1][j + 1] = true
+        let path = trace(nodes, head)
+        result.changes.push({ before: a, after: j, included: right, path, })
+        if right && result.added == "" {
+          result = { ..result, added: path, }
+        }
+        if left && result.removed == "" {
+          result = { ..result, removed: path, }
+        }
+        if result.status == "equivalent" {
+          result = {
+            ..result,
+            status: "different",
+            witness: path,
+            before: a,
+            after: j,
+            before_included: left,
+            after_included: right,
+          }
         }
       }
     }
@@ -370,7 +390,6 @@ pub fn compare(
     }
     head += 1
   }
-  result = { ..result, added, removed, }
   if truncated {
     if result.status == "different" {
       return { ..result, status: "different_partial", states: nodes.length(), }
