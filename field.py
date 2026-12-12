@@ -1,5 +1,5 @@
 """Exercise pinned Git trees against a separate Python regex implementation."""
-import json, re, subprocess, sys
+import json, re, subprocess, sys, zipfile
 from pathlib import Path
 
 repos = {
@@ -21,6 +21,25 @@ def selected(rules,paths):
                           for t in re.findall(r"\*\*|.",r[1:]))
         checks.append((r[0]=="+",re.compile(pattern).fullmatch))
     return {p for p in paths if next((yes for yes,match in checks if match(p)),False)}
+
+# Exercise the actual published file list, without assuming an unpacked
+# checkout has the same contents as a MoonBit archive.
+if len(sys.argv)==3 and sys.argv[1]=="--archive":
+    with zipfile.ZipFile(sys.argv[2]) as package:
+        paths=[item.filename for item in package.infolist() if not item.is_dir()]
+    assert "orderlens.mbt" in paths and "orderlens_test.mbt" in paths
+    before=["-**_test.mbt","+**.mbt"]
+    after=["+**.mbt","-**_test.mbt"]
+    data=json.dumps(dict(before=before,after=after,paths=paths))
+    row=json.loads(subprocess.run(["node","cli.cjs","--manifest"],input=data,
+                   capture_output=True,text=True,check=True).stdout)
+    tests=[p for p in paths if p.endswith("_test.mbt")]
+    sources=[p for p in paths if p.endswith(".mbt")]
+    assert row["added"]==tests and not row["removed"]
+    assert row["deletion_counts_before"]==[len(tests),len(sources)-len(tests)]
+    assert row["deletion_counts_after"]==[len(sources),0]
+    print("PASS actual package",len(paths),"files, simulated reorder includes",tests)
+    sys.exit(0)
 
 for repo,sha in repos.items():
     data = (Path(sys.argv[1],repo.split("/")[1]+"-tree.json").read_bytes()
