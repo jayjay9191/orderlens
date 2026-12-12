@@ -13,7 +13,6 @@ priv enum Token {
 priv struct Program {
   code : Array[Token]
   starts : Array[Int32]
-  alphabet : Array[Char]
   actions : Array[Bool]
 }
 
@@ -44,7 +43,6 @@ fn compile(rules : Array[String]) -> Program? {
   let code : Array[Token] = []
   let starts = []
   let actions = []
-  let literals : Map[Char, Bool] = Map([])
   let allowed = alphabet.to_array()
   for id, rule in rules {
     if rule.length() < 2 || rule.length() > 129 {
@@ -74,7 +72,6 @@ fn compile(rules : Array[String]) -> Program? {
           if c != '/' && !allowed.contains(c) {
             return None
           }
-          literals[c] = true
           code.push(Literal(c))
         }
       }
@@ -82,19 +79,41 @@ fn compile(rules : Array[String]) -> Program? {
     }
     code.push(End(id))
   }
-  // All nonliteral, nonslash characters have the same transitions.
-  let alphabet = []
-  let mut other = false
-  for c in allowed {
-    if literals.contains(c) {
-      alphabet.push(c)
-    } else if !other {
-      alphabet.push(c)
-      other = true
+  Some({ code, starts, actions, })
+}
+
+///|
+/// Split only on literals active here. Wildcards cannot distinguish the
+/// remaining segment characters, and only Tree can consume a separator.
+fn Program::symbols(self : Program, active : Array[Int32]) -> Array[Char] {
+  let literals = Array::make(128, false)
+  let mut any = false
+  let mut slash = false
+  for pos in active {
+    match self.code[pos] {
+      Literal('/') => slash = true
+      Literal(c) => literals[c.to_int()] = true
+      Star | One => any = true
+      Tree => {
+        any = true
+        slash = true
+      }
+      End(_) => ()
     }
   }
-  alphabet.push('/')
-  Some({ code, starts, alphabet, actions, })
+  let out = []
+  for c in alphabet {
+    if literals[c.to_int()] {
+      out.push(c)
+    } else if any {
+      out.push(c)
+      any = false
+    }
+  }
+  if slash {
+    out.push('/')
+  }
+  out
 }
 
 ///|
@@ -271,13 +290,14 @@ pub fn compare(
       head += 1
       continue
     }
-    work += p.alphabet.length() * state.active.length()
+    let symbols = p.symbols(state.active)
+    work += (symbols.length() + 1) * state.active.length()
     if work > 12000000 {
       truncated = true
       head += 1
       continue
     }
-    for c in p.alphabet {
+    for c in symbols {
       if c == '/' && state.boundary {
         continue
       }

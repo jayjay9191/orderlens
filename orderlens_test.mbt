@@ -109,3 +109,14 @@ test "manifest distinguishes affected paths and rejects unsupported suffixes" {
     assert_true(@orderlens.audit(["+a"], [], [path]) is None)
   }
 }
+
+///|
+test "inactive literals no longer exhaust work for a small active alphabet" {
+  let rules = [
+    "+**a?????????????", "+**a?????????????", "+zabcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-",
+  ]
+  let r = @orderlens.compare(rules, [])
+  assert_eq(r.status, "different")
+  assert_eq(r.removed.length(), 14)
+  assert_eq(r.shadow_before, [1])
+}
