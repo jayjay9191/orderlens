@@ -27,9 +27,24 @@ rows = subprocess.run(["node","cli.cjs"], input="".join(json.dumps(c)+"\n" for c
                       text=True, capture_output=True, check=True).stdout.splitlines()
 assert len(rows) == len(cases)
 rechecks = []
+def check_cover(report):
+    # Independent optimum: try every subset, without using matching.
+    from itertools import combinations
+    edges = [(c["before"],c["after"]) for c in report["changes"]]
+    def vertices(ids):
+        return {(side,rule) for i in ids for side,rule in enumerate(edges[i])}
+    all_ids = range(len(edges))
+    target = vertices(all_ids)
+    chosen = report["cover"]
+    assert chosen == sorted(set(chosen)) and all(i in all_ids for i in chosen)
+    assert vertices(chosen) == target, (edges,chosen)
+    if chosen:
+        assert not any(vertices(ids)==target for ids in combinations(all_ids,len(chosen)-1)), (edges,chosen)
+
 for case, raw in zip(cases,rows):
     r = json.loads(raw)
     a,b = [[(s[0]=="+",compile_rule(s)) for s in case[key]] for key in ["before","after"]]
+    check_cover(r)
     changes = {(c["before"],c["after"]): c["path"] for c in r["changes"]}
     assert len(changes) == len(r["changes"])
     for c in r["changes"]:
@@ -131,6 +146,7 @@ for t,line in zip(tiny,rows):
             expected.setdefault((i,j), (len(path),new))
     actual = {(c["before"],c["after"]):(len(c["path"]),c["included"]) for c in r["changes"]}
     assert actual == expected and len(actual)==len(r["changes"]), (t,actual,expected)
+    check_cover(r)
     for side,seq in [("before",t),("after",t[::-1])]:
         filters = [(rule[0]=="+",compile_rule(rule)) for rule in seq]
         # Independent greedy oracle: remove an entire row and replay every
@@ -153,6 +169,24 @@ for t,line in zip(tiny,rows):
             flips = [x for x in universe if decide(filters,x)[1]!=decide(reduced,x)[1]]
             assert r["blockers_"+side][k]==blockers,(seq,k,r)
             assert len(r["deletion_"+side][k])==min(map(len,flips),default=0),(seq,k,r)
+# Realize every 3 x 3 graph through ordinary glob rules. Earlier exact
+# includes cancel precisely the edges absent from the graph.
+letters = "abc"
+old_rules = ["+"+x+"?" for x in letters]
+graphs = []
+for mask in range(512):
+    absent = ["+"+x+y for k,(x,y) in enumerate(product(letters,repeat=2)) if not mask >> k & 1]
+    new = absent + ["-?"+y for y in letters] + old_rules
+    graphs.append(json.dumps(dict(before=old_rules,after=new)))
+result = subprocess.run(["node","cli.cjs"],input="\n".join(graphs),text=True,
+                        capture_output=True,check=True).stdout.splitlines()
+assert len(result)==len(graphs)
+for mask,line in enumerate(result):
+    report = json.loads(line)
+    assert {c["path"] for c in report["changes"]} == {
+        x+y for k,(x,y) in enumerate(product(letters,repeat=2)) if mask >> k & 1}
+    check_cover(report)
+print("PASS",len(tiny)+len(cases)+len(graphs),"minimum covers vs subset enumeration")
 print("PASS",len(tiny),"complete rule-pair maps and shortest lengths")
 print("PASS",len(tiny)*2,"joint reductions and shortest retained witnesses")
 print("PASS exact finite model", len(tiny)*2*3, "single-rule deletions and blocker sets")

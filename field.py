@@ -48,6 +48,26 @@ if len(sys.argv)==3 and sys.argv[1]=="--archive":
         job = subprocess.run([sys.executable,"check_zip.py","release.rules",str(candidate)],
                              text=True,capture_output=True)
         assert job.returncode == 1 and json.loads(job.stdout)["unexpected"] == ["demo/debug.log"],job
+        # A second candidate contains only allowed names, but no longer
+        # matches the filtered source inventory.
+        assert "LICENSE" in paths and "extra.mbt" not in paths
+        source = Path(tmp)/"source.txt"
+        source.write_text("\n".join(paths + ["demo/debug.log"])+"\n", encoding="utf-8")
+        command = [sys.executable,"check_zip.py","release.rules","--source",str(source)]
+        subprocess.run(command+[sys.argv[2]],text=True,capture_output=True,check=True)
+        with zipfile.ZipFile(sys.argv[2]) as original, zipfile.ZipFile(candidate,"w") as out:
+            for name in paths:
+                if name != "LICENSE":
+                    out.writestr(name,original.read(name))
+            out.writestr("extra.mbt",b"")
+        job = subprocess.run(command+[str(candidate)],text=True,capture_output=True)
+        assert job.returncode == 1 and json.loads(job.stdout) == dict(
+            files=len(paths), missing=["LICENSE"], unexpected=["extra.mbt"]),job
+        for invalid in ["","a\na\n","a\n\nb","a/../b","/root"]:
+            source.write_text(invalid,encoding="utf-8")
+            job = subprocess.run(command+[str(candidate)],text=True,capture_output=True)
+            assert job.returncode == 2 and not job.stdout,job
+    print("PASS source inventory detected missing LICENSE and unexpected extra.mbt")
     print("PASS rejected extra demo/debug.log in a copy of the actual package")
     print("PASS actual package",len(paths),"files, simulated reorder includes",tests)
     sys.exit(0)

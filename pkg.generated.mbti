@@ -36,6 +36,7 @@ pub struct Manifest {
 pub struct Report {
   status : String
   changes : Array[Change]
+  cover : Array[Int32]
   added : String
   removed : String
   witness : String

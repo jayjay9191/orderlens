@@ -42,6 +42,8 @@ fn after_index(id : Int32, split : Int32) -> Int32 {
 pub struct Report {
   status : String
   changes : Array[Change]
+  // Indices into changes covering all affected winners. Complete searches only.
+  cover : Array[Int32]
   added : String
   removed : String
   witness : String
@@ -257,6 +259,7 @@ pub fn compare(
   let blank : Report = {
     status: "invalid",
     changes: [],
+    cover: [],
     added: "",
     removed: "",
     witness: "",
@@ -459,6 +462,7 @@ pub fn compare(
   {
     ..result,
     states: nodes.length(),
+    cover: minimum_cover(result.changes, split, after.length()),
     keep_before: keep[:split].to_owned(),
     keep_after: keep[split:].to_owned(),
     deletion_before: deletion[:split].to_owned(),
@@ -466,4 +470,59 @@ pub fn compare(
     examples_before: reached[:split].to_owned(),
     examples_after: reached[split:].to_owned(),
   }
+}
+
+///|
+/// Bipartite edge cover. Each changed rule pair is one edge, with a default
+/// vertex on each side. A maximum matching pairs as many winners as possible.
+fn minimum_cover(
+  changes : Array[Change],
+  left : Int32,
+  right : Int32,
+) -> Array[Int32] {
+  let outgoing : Array[Array[Int32]] = Array::makei(left + 1, _ => [])
+  for i, c in changes {
+    outgoing[c.before + 1].push(i)
+  }
+  let matched = Array::make(right + 1, -1)
+  let seen = Array::make(right + 1, -1)
+  fn augment(u : Int32, round : Int32) -> Bool {
+    for i in outgoing[u] {
+      let v = changes[i].after + 1
+      if seen[v] == round {
+        continue
+      }
+      seen[v] = round
+      let old = matched[v]
+      if old < 0 || augment(changes[old].before + 1, round) {
+        matched[v] = i
+        return true
+      }
+    }
+    false
+  }
+  for u in 0..<(left + 1) {
+    ignore(augment(u, u))
+  }
+  let covered = Array::make(left + 1, false)
+  for i in matched {
+    if i >= 0 {
+      covered[changes[i].before + 1] = true
+    }
+  }
+  // No two unmatched vertices are adjacent. Add the first BFS example
+  // for each remaining endpoint, and emit all indices in original order.
+  let cover = []
+  for i, c in changes {
+    let u = c.before + 1
+    let v = c.after + 1
+    if matched[v] == i || matched[v] < 0 || !covered[u] {
+      cover.push(i)
+      covered[u] = true
+      if matched[v] < 0 {
+        matched[v] = i
+      }
+    }
+  }
+  cover
 }

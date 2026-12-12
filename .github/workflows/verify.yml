@@ -26,8 +26,10 @@ jobs:
       - run: node demo/build.cjs
       - run: python verify.py
       - run: moon package
-      - name: Reject unexpected files in the actual MoonBit package
-        run: python check_zip.py release.rules _build/publish/*.zip
+      - name: Compare package with the selected Git inventory
+        run: |
+          git ls-files > "$RUNNER_TEMP/source.txt"
+          python check_zip.py release.rules _build/publish/*.zip --source "$RUNNER_TEMP/source.txt"
       - run: python field.py --archive _build/publish/*.zip
       - name: Verify extracted package outside checkout
         shell: bash
@@ -66,6 +68,22 @@ jobs:
           input.value = '+' + String.fromCharCode(0xd800)
           input.dispatchEvent(new Event('input'))
           if (!document.getElementById('save').disabled || document.querySelector('#directions table')) throw Error('stale result')
+          document.querySelectorAll('nav button')[7].click()
+          document.getElementById('cover').click()
+          if (document.querySelectorAll('#directions tbody tr').length !== 3) throw Error('minimum cover')
+          const press = i => document.querySelectorAll('nav button')[i].click()
+          press(6)
+          const setText = (id,t) => {
+            const el = document.getElementById(id)
+            el.value = t
+            el.dispatchEvent(new Event('input'))
+          }
+          setText('files','')
+          if (!document.getElementById('save').disabled) throw Error('empty inventory')
+          setText('a','')
+          setText('files','a'.repeat(17))
+          setText('b','+**a'+'?'.repeat(16))
+          if (document.getElementById('path').textContent !== 'a'.repeat(17)) throw Error('concrete change lost')
           document.body.setAttribute('data-verified','yes')
           </script>
           HTML

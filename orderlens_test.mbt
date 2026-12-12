@@ -222,3 +222,21 @@ test "prefix cache survives backtracking, dead branches, duplicates and strict v
     3,
   )
 }
+
+///|
+test "minimum cover must rematch aa to cover the default and both old rules" {
+  let r = @orderlens.compare(["+a?", "+ba"], ["-?a"])
+  assert_eq(r.changes.length(), 3)
+  let cases = r.cover.map(i => r.changes[i])
+  assert_eq(cases.length(), 2)
+  assert_true(cases.any(c => c.before == 0 && c.after == -1))
+  assert_true(cases.any(c => c.before == 1 && c.after == 0))
+  assert_eq(@orderlens.compare(["+**"], ["+**"]).cover, [])
+  assert_eq(@orderlens.compare(["+a", "+b"], [], budget=2).cover, [])
+}
+
+///|
+test "cover includes unmatched endpoints on either side and both directions" {
+  let r = @orderlens.compare(["+a", "+b"], ["+c", "+d"])
+  assert_eq(r.cover.map(i => r.changes[i].path), ["a", "b", "c", "d"])
+}

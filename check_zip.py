@@ -1,4 +1,5 @@
-"""Check actual file names against a first-match policy. Never extracts files."""
+"""Check ZIP file names against ordered rules and an optional source inventory."""
+import argparse
 import json
 from pathlib import Path
 import subprocess
@@ -6,32 +7,45 @@ import sys
 import zipfile
 
 
-def check(policy, archive):
-    rules = Path(policy).read_text(encoding="utf-8").splitlines()
-    with zipfile.ZipFile(archive) as package:
-        paths = [f.filename for f in package.infolist() if not f.is_dir()]
-    if not rules or len(set(paths)) != len(paths) or any(
+def allowed(rules, paths):
+    if not paths or len(set(paths)) != len(paths) or any(
         part in (".", "..") for path in paths for part in path.split("/")
     ):
-        raise ValueError("empty policy, duplicate file or ambiguous path")
-    request = dict(before=rules, after=["+**"], paths=paths)
+        raise ValueError("empty inventory, duplicate file or ambiguous path")
+    request = dict(before=[], after=rules, paths=paths)
     cli = Path(__file__).with_name("cli.cjs")
     result = subprocess.run(["node", str(cli), "--check-manifest"],
                             input=json.dumps(request), text=True, capture_output=True)
     if result.returncode not in (0, 1) or not result.stdout.strip():
         raise ValueError("build the JS bridge first, then check rules, paths and limits")
-    report = json.loads(result.stdout)
-    if not report or not paths:
-        raise ValueError("empty or invalid inventory")
-    print(json.dumps(dict(files=len(paths), unexpected=report["added"])))
-    return int(bool(report["added"]))
+    return set(json.loads(result.stdout)["added"])
+
+
+def check(policy, archive, source=None):
+    rules = Path(policy).read_text(encoding="utf-8").splitlines()
+    if not rules:
+        raise ValueError("empty policy")
+    with zipfile.ZipFile(archive) as package:
+        paths = [f.filename for f in package.infolist() if not f.is_dir()]
+    expected = allowed(rules, paths)  # Validate archive paths even when a source list is given.
+    output = dict(files=len(paths))
+    if source is not None:
+        with open(source, encoding="utf-8-sig") as lines:
+            expected = allowed(rules, [line.removesuffix("\n") for line in lines])
+        output["missing"] = sorted(expected.difference(paths))
+    output["unexpected"] = [p for p in paths if p not in expected]
+    print(json.dumps(output))
+    return int(bool(output["unexpected"] or output.get("missing")))
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
-        sys.exit(2)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("policy")
+    parser.add_argument("archive")
+    parser.add_argument("--source", help="one source path per line, e.g. git ls-files output")
+    args = parser.parse_args()
     try:
-        sys.exit(check(*sys.argv[1:]))
+        sys.exit(check(args.policy, args.archive, args.source))
     except (ValueError, OSError, zipfile.BadZipFile) as error:
         print(error, file=sys.stderr)
         sys.exit(2)

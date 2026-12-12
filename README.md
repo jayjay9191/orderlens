@@ -4,11 +4,38 @@
 
 [![verify](https://github.com/jayjay9191/orderlens/actions/workflows/verify.yml/badge.svg)](https://github.com/jayjay9191/orderlens/actions/workflows/verify.yml)
 
+## 0.6.0 · 用几条路径测到每条受影响的规则
+
+在离线演示里选“最少回归样例”。原规则允许 assets、fonts、icons 三个目录，新规则先拦截 SVG 和 PNG 图片。共有 3 × 2 = 6 种命中组合。点“只看最少样例”，只需 3 条路径即可分别触发三个目录规则，并同时触发两条图片规则。
+
+![离线演示](demo/preview.png)
+
+点“导出 3 例 · JSONL”后，把文件放在仓库根目录。构建 JS 后，可在 Bash 中直接回放。
+
+```sh
+moon build --target js --release
+node cli.cjs --check-manifest < orderlens-cover.jsonl
+```
+
+本例会列出 3 个移除项并返回 1，表示修改确实改变了这些路径的结果。要检验所有命中组合，请使用完整报告的 `changes`。清单和搜索结果分别计算，搜索触顶时仍可核对现有文件，但不生成精简样例。
+
+**为什么是最少的**　把受影响的原规则和新规则分别放在二分图的两侧，默认动作命中时也算一个顶点。每个发生行为变化的首命中组合是一条边，附带该组合的一条最短路径。先求最大匹配，再为尚未覆盖的顶点各选一条边。最大匹配不会留下相邻的两个未匹配顶点。结果达到最小边覆盖的下界，即参与变化的顶点数减最大匹配数。只复用现有搜索结果，最小化的是样例数量。
+
+完整搜索返回的 `cover` 是 `changes` 的零基下标数组。未完成搜索时为空，请先判断 `status`。独立测试枚举子集核验 1,841 组报告，其中包含全部 512 种 3 × 3 的组合图。
+
+### 检查实际发行包是否漏文件
+
+```sh
+moon package
+git ls-files > source.txt
+python check_zip.py release.rules _build/publish/*.zip --source source.txt
+```
+
+`--source` 读取每行一条的 UTF-8 路径清单，用 MoonBit 规则选出应有文件并和 ZIP 逐名比较。即使总数没变，也能同时发现缺少的 `LICENSE` 和意外的 `extra.mbt`。匹配退出 0，差异退出 1，无效或空清单退出 2。无此参数时仅检查是否出现规则不允许的文件。生成文件需要列入来源清单，两个模式都不校验文件内容。
+
 ## 0.5.0 · 解释每一类变更，拦住误打包文件
 
 打开离线演示，选“发布清单审查”。旧规则排除构建目录和临时目录，新规则把它们都纳入了。只看最短新增路径 `lib/a` 很容易漏掉这两项。现在同一次搜索给出四个最短示例，分别是 `lib/a`、`tmp/a`、`docs/a` 和 `build/a`。即便当前清单中没有临时文件，也能看到将来可能误收的路径。
-
-![离线演示](demo/preview.png)
 
 `changes` 按新旧首个命中行的组合保留一条最短路径。`before` 和 `after` 从 0 编号，-1 表示默认排除，`included` 表示新决定。`different_partial` 只列出搜索已发现的组合。清单的 `changed_counts[i+1][j+1]` 统计这一组合实际改变的条目数，重复条目分别计数。
 
