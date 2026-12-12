@@ -83,3 +83,16 @@ test "pending shortest differences survive budget exhaustion" {
   assert_eq(r.status, "different_partial")
   assert_eq(r.witness, "a")
 }
+
+///|
+test "separate expansion, contraction and incomparable policies" {
+  let r = @orderlens.compare(["+src/**"], ["+lib/**"])
+  assert_eq(r.added, "lib/a")
+  assert_eq(r.removed, "src/a")
+  let expand = @orderlens.compare(["+*"], ["+**"])
+  assert_eq(expand.added, "a/a")
+  assert_eq(expand.removed, "")
+  let narrow = @orderlens.compare(["+**"], ["+*"])
+  assert_eq(narrow.removed, expand.added)
+  assert_eq(narrow.added, "")
+}

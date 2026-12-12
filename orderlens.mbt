@@ -22,6 +22,8 @@ priv struct Program {
 #derive(ToJson, Debug)
 pub struct Report {
   status : String
+  added : String
+  removed : String
   witness : String
   before : Int32
   after : Int32
@@ -161,6 +163,8 @@ pub fn compare(
 ) -> Report {
   let blank : Report = {
     status: "invalid",
+    added: "",
+    removed: "",
     witness: "",
     before: -1,
     after: -1,
@@ -188,6 +192,8 @@ pub fn compare(
   visited[root] = true
   let reached = Array::make(count, "")
   let mut result = { ..blank, status: "equivalent", }
+  let mut added = ""
+  let mut removed = ""
   let mut head = 0
   let mut work = 0
   let mut stored = start.length()
@@ -215,11 +221,21 @@ pub fn compare(
       }
       let left = a >= 0 && p.actions[a]
       let right = b >= 0 && p.actions[b]
+      if left && !right && removed == "" {
+        removed = trace(nodes, head)
+      }
+      if right && !left && added == "" {
+        added = trace(nodes, head)
+      }
       if left != right && result.status == "equivalent" {
         result = {
           ..blank,
           status: "different",
-          witness: trace(nodes, head),
+          witness: if left {
+            removed
+          } else {
+            added
+          },
           before: a,
           after: if b < 0 {
             -1
@@ -263,6 +279,7 @@ pub fn compare(
     }
     head += 1
   }
+  result = { ..result, added, removed, }
   if truncated {
     if result.status == "different" {
       return { ..result, status: "different_partial", states: nodes.length(), }

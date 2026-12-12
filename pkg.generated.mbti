@@ -15,6 +15,8 @@ pub fn compare(Array[String], Array[String], budget? : Int32) -> Report
 #derive(@debug.Debug, @json.ToJson)
 pub struct Report {
   status : String
+  added : String
+  removed : String
   witness : String
   before : Int32
   after : Int32

@@ -30,6 +30,9 @@ for case, raw in zip(cases,rows):
     a,b = [[(s[0]=="+",compile_rule(s)) for s in case[key]] for key in ["before","after"]]
     witness = r["witness"]
     assert r["status"] == ("different" if witness else "equivalent"), (case,r)
+    for key, target in [("added", (False, True)), ("removed", (True, False))]:
+        if r[key]:
+            assert (decide(a,r[key])[1],decide(b,r[key])[1]) == target
     if witness:
         assert decide(a,witness) == (r["before"],r["before_included"])
         assert decide(b,witness) == (r["after"],r["after_included"])
@@ -43,7 +46,9 @@ for case, raw in zip(cases,rows):
     for path in paths:
         i,left = decide(a,path)
         j,right = decide(b,path)
-        if left != right: assert witness and len(path)>=len(witness), (case,r,path)
+        if left != right:
+            direction = r["added" if right else "removed"]
+            assert direction and witness and len(path)>=len(direction)>=len(witness), (case,r,path)
         for k,key in [(i,"examples_before"),(j,"examples_after")]:
             if k>=0: assert 0<len(r[key][k])<=len(path), (case,r,path)
 print(f"PASS {len(rows)} pairs x {len(paths)} paths = {len(rows)*len(paths)} path comparisons")
