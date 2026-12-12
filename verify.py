@@ -63,3 +63,10 @@ for args, data in [([],dict(sample,typo=True)),(["--check","extra"], sample),([]
     result = subprocess.run(["node","cli.cjs",*args],input=json.dumps(data),text=True,capture_output=True)
     assert result.returncode==2, (args,result)
 print("PASS strict schema and arguments")
+
+filters = [f"+**/{i}/*.mbt" for i in range(30)]
+files = [f"project/long/hierarchical/prefix/packages/17/module{i}.mbt" for i in range(16000)]
+test = subprocess.run(["node","cli.cjs","--manifest"],input=json.dumps(dict(before=filters,after=[],paths=files)),
+                      text=True,capture_output=True,check=True)
+assert json.loads(test.stdout)==dict(added=[],removed=files,unchanged=0)
+print("PASS shared prefixes, 16000 files and 30 filters")
