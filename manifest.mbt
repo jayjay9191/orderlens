@@ -38,7 +38,7 @@ fn audit_entries(
   if before.length() + after.length() > 64 || paths.length() > 100000 {
     return Err({ error: "limit", row: -1, other: -1, })
   }
-  guard compile(before + after) is Some(p) else {
+  guard compile(before + after, tree) is Some(p) else {
     return Err({ error: "invalid", row: -1, other: -1, })
   }
   let valid = Array::make(128, false)

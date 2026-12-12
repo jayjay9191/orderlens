@@ -117,6 +117,10 @@ jobs:
           setText('a','')
           setText('b','\uFEFF+src/**')
           if (shortest() !== 'src/a') throw Error('leading BOM')
+          setText('b','+**a'+'?'.repeat(16)+'/../file')
+          if (shortest() !== '纳入结果一致') throw Error('unreachable segment exhausted the search')
+          setText('b','+a/..?/file')
+          if (shortest() !== 'a/..a/file') throw Error('valid dot prefix lost')
           document.body.setAttribute('data-verified','yes')
           </script>
           HTML

@@ -469,3 +469,32 @@ test "an unbounded tail absorbs redundant starts, a fixed tail does not" {
   ]).unwrap()
   assert_eq(g.added, ["aabb.zip"])
 }
+
+///|
+test "impossible path segments cannot consume the search budget" {
+  for bad in ["./x", "x/.", "../x", "x/..", "x/../file", "x/./file"] {
+    assert_eq(@orderlens.compare([], ["+" + bad]).added, bad)
+    assert_eq(
+      @orderlens.compare([], ["+" + bad], tree_domain=true).status,
+      "equivalent",
+    )
+  }
+  for suffix in ["/../file", "/./index.js", "//file", "/", "/..", "/."] {
+    let dead = "+**a????????????????" + suffix
+    let r = @orderlens.compare([dead], [dead, "+x"], tree_domain=true, budget=8)
+    assert_eq(r.status, "different")
+    assert_eq(r.added, "x")
+    assert_eq(r.after, 1)
+    assert_eq(r.examples_after, ["", "x"])
+    assert_eq(r.keep_after, ["", "x"])
+  }
+  for valid in ["+.env", "+a/...", "+a/..?", "+a/**./x"] {
+    assert_eq(
+      @orderlens.compare([], [valid], tree_domain=true).status,
+      "different",
+    )
+  }
+  for bad in ["+***//x", "+../x ", "+//***"] {
+    assert_eq(@orderlens.compare([], [bad], tree_domain=true).status, "invalid")
+  }
+}

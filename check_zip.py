@@ -30,7 +30,12 @@ def check(policy, archive, source=None):
         if any(f.orig_filename != f.filename or "\\" in f.orig_filename for f in entries):
             raise ValueError("ambiguous ZIP entry name")
         for f in entries:
+            # Check the local header against the central directory. No payload read.
+            with package.open(f):
+                pass
             kind = stat.S_IFMT(f.external_attr >> 16) if f.create_system == 3 else 0
+            if kind not in (0, stat.S_IFREG, stat.S_IFDIR) or f.external_attr & 0x08:
+                raise ValueError(f"non-file ZIP entry: {f.filename!r}")
             directory = kind == stat.S_IFDIR or bool(f.external_attr & 0x10)
             if (directory and not f.is_dir()) or (f.is_dir() and kind not in (0, stat.S_IFDIR)):
                 raise ValueError(f"ambiguous ZIP directory attributes: {f.filename!r}")
@@ -59,6 +64,6 @@ if __name__ == "__main__":
     args = parser.parse_args()
     try:
         sys.exit(check(args.policy, args.archive, args.source))
-    except (ValueError, OSError, NotImplementedError, zipfile.BadZipFile) as error:
+    except (ValueError, OSError, RuntimeError, zipfile.BadZipFile) as error:
         print(error, file=sys.stderr)
         sys.exit(2)

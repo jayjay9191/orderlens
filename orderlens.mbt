@@ -75,7 +75,7 @@ pub struct Report {
 let alphabet = "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ._-=%"
 
 ///|
-fn compile(rules : Array[String]) -> Program? {
+fn compile(rules : Array[String], tree : Bool) -> Program? {
   let code : Array[Token] = []
   let starts = []
   let actions = []
@@ -98,7 +98,12 @@ fn compile(rules : Array[String]) -> Program? {
       code[k] = End(mask | bit)
       continue
     }
-    starts.push(code.length())
+    // Keep the row ID and parse every token, even if no path can match.
+    // Only omit its automaton entry point. A wildcard may still match a
+    // hidden file, so reject only whole, literal forbidden segments.
+    if !invalid_segments(pattern + "/", tree) {
+      starts.push(code.length())
+    }
     let mut i = 1
     while i < chars.length() {
       match chars[i] {
@@ -359,7 +364,7 @@ pub fn compare(
     reduction_budget > 4000000 {
     return blank
   }
-  guard compile(before + after) is Some(p) else { return blank }
+  guard compile(before + after, tree_domain) is Some(p) else { return blank }
   let start = p.initial()
   let root = { active: start, segment: Start, }
   let nodes : Array[Node] = [{ state: root, parent: -1, via: '/', depth: 0, }]

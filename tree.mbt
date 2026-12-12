@@ -8,6 +8,23 @@ pub struct TreeProblem {
 }
 
 ///|
+/// The final slash terminates the last segment, even for a file.
+/// A literal empty segment cannot be repaired by expanding adjacent globs.
+fn invalid_segments(key : String, tree : Bool) -> Bool {
+  key.has_prefix("/") ||
+  key.contains("//") ||
+  (
+    tree &&
+    (
+      key.has_prefix("./") ||
+      key.has_prefix("../") ||
+      key.contains("/./") ||
+      key.contains("/../")
+    )
+  )
+}
+
+///|
 /// Validate a single case-sensitive file tree before applying either policy.
 /// Directories end in '/' and participate in validation but never in file counts.
 pub fn audit_tree(
@@ -33,12 +50,7 @@ pub fn audit_tree(
     // Terminating both kinds with a slash puts the parent immediately before
     // its subtree. Without it "a.0" can sort between "a" and "a/b".
     let key = if directory { path } else { path + "/" }
-    if key.has_prefix("/") ||
-      key.contains("//") ||
-      key.has_prefix("./") ||
-      key.has_prefix("../") ||
-      key.contains("/./") ||
-      key.contains("/../") {
+    if invalid_segments(key, true) {
       return Err({ error: "path", row: i, other: -1, })
     }
     if directory {

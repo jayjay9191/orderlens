@@ -456,6 +456,8 @@ with tempfile.TemporaryDirectory() as tmp:
     # An empty regular file is valid. Directory attributes must not fake it.
     for host, mode, dos, version, expected in [
         (3, stat.S_IFREG, 0, 20, 0), (3, 0, 0, 20, 0),
+        (3, stat.S_IFLNK, 0, 20, 2), (3, stat.S_IFIFO, 0, 20, 2),
+        (3, stat.S_IFSOCK, 0, 20, 2), (0, 0, 8, 20, 2),
         (3, stat.S_IFDIR, 0, 20, 2), (0, 0, 16, 20, 2),
         (3, stat.S_IFDIR, 16, 20, 2), (3, stat.S_IFREG, 16, 20, 2),
         (3, stat.S_IFREG, 0, zipfile.MAX_EXTRACT_VERSION+1, 2),
@@ -469,4 +471,20 @@ with tempfile.TemporaryDirectory() as tmp:
         job = subprocess.run([sys.executable,"check_zip.py",str(policy),str(z),"--source",str(inventory)],
                              text=True,capture_output=True)
         assert job.returncode == expected and "Traceback" not in job.stderr, (name,job)
-print("PASS ZIP directory attributes, empty files and unsupported versions")
+print("PASS ZIP types, directory attributes, empty files and unsupported versions")
+
+with tempfile.TemporaryDirectory() as tmp:
+    z, policy, source = (Path(tmp)/n for n in ["demo.zip", "rules", "source"])
+    policy.write_text("+LICENSE\n", encoding="utf8")
+    source.write_text("LICENSE\n", encoding="utf8")
+    for old,new in [(b"LICENSE",b"READ.ME"),(b"lib/",b"foo/")]:
+        with zipfile.ZipFile(z,"w",compression=zipfile.ZIP_DEFLATED) as out:
+            out.writestr("lib/",b"")
+            out.writestr("LICENSE",b"notice")
+        for expected in (0,2):
+            if expected:
+                z.write_bytes(z.read_bytes().replace(old,new,1))
+            for extra in [[],["--source",str(source)]]:
+                p=subprocess.run([sys.executable,"check_zip.py",str(policy),str(z),*extra],capture_output=True)
+                assert p.returncode==expected and b"Traceback" not in p.stderr,(old,expected,p)
+print("PASS local and central ZIP names agree for files and directories")
