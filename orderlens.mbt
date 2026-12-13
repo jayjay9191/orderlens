@@ -76,36 +76,45 @@ pub struct Report {
 let alphabet = "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ._-=%"
 
 ///|
-// A star followed by a literal and fixed-width wildcards can keep
-// exponentially many suffix starts alive. Scan from the end only when
-// that will put all '?' tokens before any star in their own pattern.
+// A literal after a star can start a new fixed-width match at each
+// position. Count the '?' slots that keep these starts alive. Compare the
+// worst trailing run with the mirrored leading run across all rules.
+// This chooses a BFS direction only. Ties keep the original traversal.
 fn prefer_suffix(code : Array[Token], starts : Array[Int32]) -> Bool {
-  let mut useful = false
+  let mut forward = 0
+  let mut backward = 0
   for start in starts {
     let mut star = false
     let mut literal = false
-    let mut question = false
+    let mut questions = 0
+    let mut prefix = 0
     for i = start; ; i = i + 1 {
       match code[i] {
         Star | Tree => {
-          if question {
-            return false
+          if !star && prefix > backward {
+            backward = prefix
           }
           star = true
           literal = false
+          questions = 0
         }
-        Literal(_) => literal = star
-        One => {
-          if literal {
-            useful = true
+        Literal(_) => {
+          if !star {
+            prefix = questions
           }
-          question = true
+          literal = true
         }
-        End(_) => break
+        One => if !star || literal { questions += 1 }
+        End(_) => {
+          if star && questions > forward {
+            forward = questions
+          }
+          break
+        }
       }
     }
   }
-  useful
+  forward > backward
 }
 
 ///|

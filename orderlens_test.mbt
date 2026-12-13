@@ -529,3 +529,29 @@ test "suffix search restores forward proof paths in both domains" {
     assert_eq(delta.unchanged, 1)
   }
 }
+
+///|
+test "mixed prefix and suffix preserve priority and deletion proofs" {
+  let rule = "+src/?/**b????????????????.zip"
+  let deny = "-src/?/**b????????????????.zip"
+  for tree_domain in [false, true] {
+    let r = @orderlens.compare(
+      [deny, rule],
+      [rule, deny],
+      tree_domain~,
+      budget=256,
+    )
+    assert_eq(r.status, "different")
+    assert_eq(r.added, "src/a/baaaaaaaaaaaaaaaa.zip")
+    assert_eq(r.before, 0)
+    assert_eq(r.after, 0)
+    assert_eq(r.shadow_before, [1])
+    assert_eq(r.shadow_after, [1])
+    assert_eq(r.deletion_before[0], r.added)
+    assert_eq(r.rollback.unwrap().forced, [0])
+    assert_eq(
+      @orderlens.compare([rule], [rule, rule], tree_domain~, budget=256).status,
+      "equivalent",
+    )
+  }
+}
