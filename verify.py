@@ -311,16 +311,18 @@ print("PASS",len(tiny)*2,"joint reductions and shortest retained witnesses")
 print("PASS exact finite model", len(tiny)*2*3, "single-rule deletions and blocker sets")
 
 # A contraction alone passes. An incomplete contraction cannot prove safety.
-wide = ["+**a"+"?"*14]
+suffix = ["+**a"+"?"*14]
+wide = suffix + ["+"+"?"*14+"b**"]
 for old,new,code in [(["+**"],["+src/**"],0),([],[],0),(["+x"],["+y"],1),
-                     (wide,[],2),([],wide,1),(["+***"],[],2)]:
+                     (suffix,[],0),([],suffix,1),(wide,[],2),([],wide,2),
+                     (wide+["+x"],[],2),([],wide+["+x"],1),(["+***"],[],2)]:
     data = json.dumps(dict(before=old,after=new))
     p = subprocess.run(["node","cli.cjs","--no-expand"],input=data,text=True,capture_output=True)
     assert p.returncode==code,(data,p)
 for rows in [("{}",'{"before":[],"after":["+a"]}'),('{"before":[],"after":["+a"]}',"{}")]:
     p=subprocess.run(["node","cli.cjs","--no-expand"],input="\n".join(rows),text=True,capture_output=True)
     assert p.returncode==2
-print("PASS 8 no-expansion CI checks including both cutoffs and mixed batches")
+print("PASS 12 no-expansion CI checks including both cutoffs and mixed batches")
 
 # Inventory gates fail on any change. An empty list is not a passing check.
 stable = json.dumps(dict(before=["+a"],after=["+**"],paths=["a"]))

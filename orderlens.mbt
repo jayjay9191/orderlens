@@ -12,6 +12,7 @@ priv enum Token {
 ///|
 priv struct Program {
   code : Array[Token]
+  reversed : Bool
   subsumes_from : Array[Int32]
   starts : Array[Int32]
   actions : Array[Bool]
@@ -75,7 +76,44 @@ pub struct Report {
 let alphabet = "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ._-=%"
 
 ///|
-fn compile(rules : Array[String], tree : Bool) -> Program? {
+// A star followed by a literal and fixed-width wildcards can keep
+// exponentially many suffix starts alive. Scan from the end only when
+// that will put all '?' tokens before any star in their own pattern.
+fn prefer_suffix(code : Array[Token], starts : Array[Int32]) -> Bool {
+  let mut useful = false
+  for start in starts {
+    let mut star = false
+    let mut literal = false
+    let mut question = false
+    for i = start; ; i = i + 1 {
+      match code[i] {
+        Star | Tree => {
+          if question {
+            return false
+          }
+          star = true
+          literal = false
+        }
+        Literal(_) => literal = star
+        One => {
+          if literal {
+            useful = true
+          }
+          question = true
+        }
+        End(_) => break
+      }
+    }
+  }
+  useful
+}
+
+///|
+fn compile(
+  rules : Array[String],
+  tree : Bool,
+  search~ : Bool = false,
+) -> Program? {
   let code : Array[Token] = []
   let starts = []
   let actions = []
@@ -130,6 +168,23 @@ fn compile(rules : Array[String], tree : Bool) -> Program? {
     ends[pattern] = code.length()
     code.push(End(bit))
   }
+  let reversed = search && prefer_suffix(code, starts)
+  if reversed {
+    // The grammar (including single dot and dot-dot exclusions) is
+    // invariant under reversal. Leave every terminal bit mask in place.
+    for start in starts {
+      let mut end = start
+      while !(code[end] is End(_)) {
+        end += 1
+      }
+      for i in 0..<((end - start) / 2) {
+        let j = end - i - 1
+        let t = code[start + i]
+        code[start + i] = code[j]
+        code[j] = t
+      }
+    }
+  }
   // For a run of '?' followed by '*' or '**', fewer remaining questions
   // accept every suffix accepted by more. The star can absorb the extra
   // non-slash characters. Never cross a literal or a fixed-width tail.
@@ -145,7 +200,7 @@ fn compile(rules : Array[String], tree : Bool) -> Program? {
       }
     }
   }
-  Some({ code, starts, actions, subsumes_from, })
+  Some({ code, starts, actions, subsumes_from, reversed, })
 }
 
 ///|
@@ -255,14 +310,16 @@ priv struct Node {
 }
 
 ///|
-fn trace(nodes : Array[Node], index : Int32) -> String {
+fn Program::trace(self : Program, nodes : Array[Node], index : Int32) -> String {
   let chars = []
   let mut i = index
   while i > 0 {
     chars.push(nodes[i].via)
     i = nodes[i].parent
   }
-  chars.rev_in_place()
+  if !self.reversed {
+    chars.rev_in_place()
+  }
   String::from_array(chars)
 }
 
@@ -364,7 +421,9 @@ pub fn compare(
     reduction_budget > 4000000 {
     return blank
   }
-  guard compile(before + after, tree_domain) is Some(p) else { return blank }
+  guard compile(before + after, tree_domain, search=true) is Some(p) else {
+    return blank
+  }
   let start = p.initial()
   let root = { active: start, segment: Start, }
   let nodes : Array[Node] = [{ state: root, parent: -1, via: '/', depth: 0, }]
@@ -409,25 +468,25 @@ pub fn compare(
         won[b].push(mask & left_bits.lnot())
       }
       if a >= 0 && reached[a] == "" {
-        reached[a] = trace(nodes, head)
+        reached[a] = p.trace(nodes, head)
       }
       if b >= 0 && reached[b] == "" {
-        reached[b] = trace(nodes, head)
+        reached[b] = p.trace(nodes, head)
       }
       let left = p.includes(a)
       let right = p.includes(b)
       // Only deleting the winning rule can change a path's decision.
       // The next match (or the default) then decides for this side.
       if a >= 0 && deletion[a] == "" && left != p.includes(alt_a) {
-        deletion[a] = trace(nodes, head)
+        deletion[a] = p.trace(nodes, head)
       }
       if b >= 0 && deletion[b] == "" && right != p.includes(alt_b) {
-        deletion[b] = trace(nodes, head)
+        deletion[b] = p.trace(nodes, head)
       }
       let j = after_index(b, split)
       if left != right && !seen[a + 1][j + 1] {
         seen[a + 1][j + 1] = true
-        let path = trace(nodes, head)
+        let path = p.trace(nodes, head)
         result.changes.push({ before: a, after: j, included: right, path, })
         if right && result.added == "" {
           result = { ..result, added: path, }
@@ -543,10 +602,10 @@ pub fn compare(
     let index = signatures[mask]
     let (a, b, alt_a, alt_b) = winners(mask & selected, left_bits)
     if a >= 0 && keep[a] == "" && p.includes(a) != p.includes(alt_a) {
-      keep[a] = trace(nodes, index)
+      keep[a] = p.trace(nodes, index)
     }
     if b >= 0 && keep[b] == "" && p.includes(b) != p.includes(alt_b) {
-      keep[b] = trace(nodes, index)
+      keep[b] = p.trace(nodes, index)
     }
   }
   for i in 0..<count {
@@ -574,7 +633,7 @@ pub fn compare(
     ..result,
     states: nodes.length(),
     cover: minimum_cover(result.changes, split, after.length()),
-    basis: regression_basis(nodes, signatures, order),
+    basis: p.regression_basis(nodes, signatures, order),
     rollback: Some(p.rollback(nodes, signatures, split)),
     optimal_before,
     optimal_after,

@@ -43,10 +43,10 @@ fn Program::rollback(
     if first == nodes.length() {
       kept = kept | bit
     } else if is_default {
-      return { forced, witnesses, uncovered: trace(nodes, first), }
+      return { forced, witnesses, uncovered: self.trace(nodes, first), }
     } else {
       forced.push(i - split)
-      witnesses.push(trace(nodes, first))
+      witnesses.push(self.trace(nodes, first))
     }
   }
   { forced, witnesses, uncovered: "", }
@@ -161,7 +161,8 @@ fn Program::minimize(
 ///|
 /// Never label a partial set as complete. Match the audit path limit and
 /// cap output independently of the optimization search.
-fn regression_basis(
+fn Program::regression_basis(
+  self : Program,
   nodes : Array[Node],
   signatures : Map[UInt64, Int32],
   order : Array[UInt64],
@@ -171,7 +172,7 @@ fn regression_basis(
   }
   let paths = []
   for mask in order {
-    let path = trace(nodes, signatures[mask])
+    let path = self.trace(nodes, signatures[mask])
     if path.length() > MAX_PATH {
       return None
     }

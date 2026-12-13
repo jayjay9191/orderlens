@@ -82,7 +82,10 @@ jobs:
           if (!document.getElementById('save').disabled) throw Error('empty inventory')
           setText('a','')
           setText('files','a'.repeat(17))
-          setText('b','+**a'+'?'.repeat(16))
+          const suffix = '+**a'+'?'.repeat(16)
+          setText('b',suffix)
+          if (document.getElementById('save').disabled || !document.getElementById('basis')) throw Error('suffix proof missing')
+          setText('b',suffix+'\n-'+'?'.repeat(16)+'b**')
           if (document.getElementById('path').textContent !== 'a'.repeat(17)) throw Error('concrete change lost')
           const summary = () => document.getElementById('inventory-summary').textContent
           if (summary().includes('未列入')) throw Error('displayed path counted as missing')

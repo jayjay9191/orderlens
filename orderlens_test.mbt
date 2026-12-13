@@ -498,3 +498,34 @@ test "impossible path segments cannot consume the search budget" {
     assert_eq(@orderlens.compare([], [bad], tree_domain=true).status, "invalid")
   }
 }
+
+///|
+test "suffix search restores forward proof paths in both domains" {
+  let name = "+**b????????????????.zip"
+  for tree_domain in [true, false] {
+    let report = @orderlens.compare(
+      ["+note"],
+      ["+note", name, name],
+      tree_domain~,
+      budget=128,
+    )
+    assert_eq(report.status, "different")
+    assert_true(report.states < 128)
+    assert_eq(report.added, "baaaaaaaaaaaaaaaa.zip")
+    assert_eq(report.examples_after, ["note", report.added, ""])
+    assert_eq(report.shadow_after, [2])
+    assert_eq(report.rollback.unwrap().witnesses, [report.added, report.added])
+    assert_eq(report.keep_after.filter(x => x != ""), ["note", report.added])
+    assert_eq(
+      @orderlens.compare([name], [name, name], tree_domain~, budget=128).status,
+      "equivalent",
+    )
+    let delta = @orderlens.audit(
+      ["+note"],
+      ["+note", name],
+      report.basis.unwrap(),
+    ).unwrap()
+    assert_eq(delta.added, [report.added])
+    assert_eq(delta.unchanged, 1)
+  }
+}
