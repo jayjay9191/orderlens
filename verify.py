@@ -100,10 +100,12 @@ for line in replayed:
 print("PASS",len(replayed),"unbounded glob comparisons after joint reduction")
 print(f"PASS {len(rows)} pairs x {len(paths)} paths = {len(rows)*len(paths)} path comparisons")
 for data,code in [('{"before":[],"after":[]}',0),('{"before":["+*"],"after":[]}',1),
-                  ('{"before":["+***"],"after":[]}',2),('{"before":[],"before":[],"after":[]}',2),('',2)]:
+                  ('{"before":["+***"],"after":[]}',2),('{"before":[],"before":[],"after":[]}',2),('',2),
+                  ('\ufeff{"before":[],"after":[]}',0),('{"before":[],"after":[]}\n\u00a0',2),
+                  ('{"before":[],"after":[]}\u2028{"before":[],"after":[]}',2)]:
     check = subprocess.run(["node","cli.cjs","--check"],input=data,text=True,capture_output=True)
     assert check.returncode==code, (data,check)
-print("PASS 5 CLI exit-code checks")
+print("PASS 8 CLI exit-code checks")
 
 sample = json.loads(open("example.jsonl").read())
 for args, data in [([],dict(sample,typo=True)),(["--check","extra"], sample),([], {})]:
