@@ -103,7 +103,7 @@ for data,code in [('{"before":[],"after":[]}',0),('{"before":["+*"],"after":[]}'
                   ('{"before":["+***"],"after":[]}',2),('{"before":[],"before":[],"after":[]}',2),('',2),
                   ('\ufeff{"before":[],"after":[]}',0),('{"before":[],"after":[]}\n\u00a0',2),
                   ('{"before":[],"after":[]}\u2028{"before":[],"after":[]}',2)]:
-    check = subprocess.run(["node","cli.cjs","--check"],input=data,text=True,capture_output=True)
+    check = subprocess.run(["node","cli.cjs","--check"],input=data,encoding="utf-8",capture_output=True)
     assert check.returncode==code, (data,check)
 print("PASS 8 CLI exit-code checks")
 

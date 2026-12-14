@@ -76,42 +76,58 @@ pub struct Report {
 let alphabet = "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ._-=%"
 
 ///|
-// A literal after a star can start a new fixed-width match at each
-// position. Count the '?' slots that keep these starts alive. Compare the
-// worst trailing run with the mirrored leading run across all rules.
-// This chooses a BFS direction only. Ties keep the original traversal.
+// Estimate the widest set of competing wildcard starts in each direction.
+// A segment star cannot sustain competing starts across a slash. A tree
+// star can. Questions immediately before another star are subsumed by add.
 fn prefer_suffix(code : Array[Token], starts : Array[Int32]) -> Bool {
-  let mut forward = 0
-  let mut backward = 0
-  for start in starts {
+  fn width(start : Int32, end : Int32, step : Int32) -> Int32 {
+    let mut tree = false
     let mut star = false
     let mut literal = false
     let mut questions = 0
-    let mut prefix = 0
-    for i = start; ; i = i + 1 {
+    let mut widest = 0
+    for i = start; i != end; i = i + step {
       match code[i] {
         Star | Tree => {
-          if !star && prefix > backward {
-            backward = prefix
-          }
           star = true
+          tree = code[i] is Tree
           literal = false
           questions = 0
         }
-        Literal(_) => {
-          if !star {
-            prefix = questions
+        Literal(c) => {
+          if questions > widest {
+            widest = questions
           }
-          literal = true
-        }
-        One => if !star || literal { questions += 1 }
-        End(_) => {
-          if star && questions > forward {
-            forward = questions
+          if c == '/' && !tree {
+            star = false
+            questions = 0
           }
-          break
+          literal = star
         }
+        One => if literal { questions += 1 }
+        End(_) => break
       }
+    }
+    if questions > widest {
+      questions
+    } else {
+      widest
+    }
+  }
+  let mut forward = 0
+  let mut backward = 0
+  for start in starts {
+    let mut end = start
+    while !(code[end] is End(_)) {
+      end += 1
+    }
+    let f = width(start, end, 1)
+    let b = width(end - 1, start - 1, -1)
+    if f > forward {
+      forward = f
+    }
+    if b > backward {
+      backward = b
     }
   }
   forward > backward

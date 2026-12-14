@@ -555,3 +555,28 @@ test "mixed prefix and suffix preserve priority and deletion proofs" {
     )
   }
 }
+
+///|
+test "internal wildcard directory keeps the shortest rollback proof" {
+  for
+    (rule, witness) in [
+      ("+**b????????????????/file*", "baaaaaaaaaaaaaaaa/file"),
+      ("+*elif/????????????????b**", "elif/aaaaaaaaaaaaaaaab"),
+    ] {
+    for tree_domain in [true, false] {
+      let r = @orderlens.compare([], [rule], tree_domain~, budget=128)
+      assert_eq(r.status, "different")
+      assert_eq(r.added, witness)
+      let rollback = r.rollback.unwrap()
+      assert_eq(rollback.forced, [0])
+      assert_eq(rollback.witnesses, [witness])
+      assert_eq(@orderlens.audit([], [rule], [witness]).unwrap().added, [
+        witness,
+      ])
+      assert_eq(
+        @orderlens.compare([rule], [rule], tree_domain~, budget=128).status,
+        "equivalent",
+      )
+    }
+  }
+}
