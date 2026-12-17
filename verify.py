@@ -332,15 +332,16 @@ print("PASS exact finite model", len(tiny)*2*3, "single-rule deletions and block
 # A contraction alone passes. An incomplete contraction cannot prove safety.
 suffix = ["+**a"+"?"*14]
 opposed_pair = suffix + ["+"+"?"*14+"b**"]
-# One pattern splits, two admit overlap analysis, three require the general search.
+# A fixed extra row forces the general search for this competing group.
 single = ["+**a"+"?"*14+"b**"]
 pair = single + ["+**c"+"?"*14+"d**"]
-wide = pair + ["+**e"+"?"*14+"f**"]
+triple = pair + ["+**e"+"?"*14+"f**"]
+wide = triple + ["-z"]
 for old,new,code in [(["+**"],["+src/**"],0),([],[],0),(["+x"],["+y"],1),
                      (suffix,[],0),([],suffix,1),(opposed_pair,[],0),([],opposed_pair,1),
                      (opposed_pair+["+x"],[],0),([],opposed_pair+["+x"],1),
                      (single,[],0),([],single,1),(pair,[],0),([],pair,1),
-                     (wide,[],2),([],wide,2),
+                     (triple,[],0),([],triple,1),(wide,[],2),([],wide,2),
                      (wide+["+x"],[],2),([],wide+["+x"],1),(["+***"],[],2)]:
     data = json.dumps(dict(before=old,after=new))
     p = subprocess.run(["node","cli.cjs","--no-expand"],input=data,text=True,capture_output=True)
@@ -348,7 +349,7 @@ for old,new,code in [(["+**"],["+src/**"],0),([],[],0),(["+x"],["+y"],1),
 for rows in [("{}",'{"before":[],"after":["+a"]}'),('{"before":[],"after":["+a"]}',"{}")]:
     p=subprocess.run(["node","cli.cjs","--no-expand"],input="\n".join(rows),text=True,capture_output=True)
     assert p.returncode==2
-print("PASS 20 no-expansion CI checks including both cutoffs and mixed batches")
+print("PASS 22 no-expansion CI checks including both cutoffs and mixed batches")
 
 # Inventory gates fail on any change. An empty list is not a passing check.
 stable = json.dumps(dict(before=["+a"],after=["+**"],paths=["a"]))
@@ -561,3 +562,21 @@ for flags in [[],["--tree-domain"]]:
         assert len(report["basis"])==len(shortest)
         assert len(report["added"])==n+1 and len(report["removed"])==m+1
 print("PASS 128 opposed-anchor bases vs regex enumeration in two path domains")
+
+# For k equal-width fragments with distinct starting letters, starts must
+# be distinct. Consecutive starts attain the lower bound without collisions
+# because the final literal is further away than the number of rules.
+for star in ("*", "**"):
+    for count in (3, 4, 6, 8):
+        group = ["+"+star+chr(97+2*i)+"?"*16+chr(98+2*i)+star for i in range(count)]
+        predicates = [compile_rule(v) for v in group]
+        expected = {mask:17+bin(mask).count("1") for mask in range(1,1<<count)}
+        for opts in ([],["--tree-domain"]):
+            job = subprocess.run(["node","cli.cjs",*opts], input=json.dumps(
+                dict(before=group,after=group[::-1])),capture_output=True,text=True,check=True)
+            result = json.loads(job.stdout)
+            assert result["status"]=="equivalent" and len(result["basis"])==len(expected)
+            measured = {sum(1<<i for i,f in enumerate(predicates) if f(path)):len(path)
+                        for path in result["basis"]}
+            assert measured==expected, (star,count,opts)
+print("PASS 16 multi-fragment bases and shortest lengths vs independent regex masks")

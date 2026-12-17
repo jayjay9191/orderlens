@@ -99,6 +99,8 @@ jobs:
           setText('b',suffix+'a**\n+**c'+'?'.repeat(16)+'d**')
           if (!document.getElementById('basis') || document.getElementById('save').disabled) throw Error('overlap proof missing')
           setText('b',suffix+'a**\n+**c'+'?'.repeat(16)+'d**\n+**e'+'?'.repeat(16)+'f**')
+          if (!/^a.{16}a$/.test(document.getElementById('path').textContent) || document.getElementById('save').disabled) throw Error('three-fragment proof missing')
+          setText('b',document.getElementById('b').value+'\n-z')
           if (document.getElementById('title').textContent !== '清单已证实差异') throw Error('inventory fallback missing')
           if (summary().includes('未列入')) throw Error('fallback path counted as missing')
           setText('files','a'.repeat(18)+'\n'+'a'.repeat(19))

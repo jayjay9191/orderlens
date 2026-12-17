@@ -579,7 +579,7 @@ fn Program::length_step(
 // signatures. Use the same surrounding wildcard on both patterns, so
 // extracting a matching fragment preserves the domain of both rules.
 fn Program::fragment_paths(self : Program) -> Array[Array[Char]]? {
-  if !self.opposed || self.starts.length() != 2 {
+  if !self.opposed || self.starts.length() < 2 || self.starts.length() > 10 {
     return None
   }
   let tree = self.code[self.starts[0]] is Tree
@@ -633,6 +633,9 @@ fn Program::fragment_paths(self : Program) -> Array[Array[Char]]? {
   fn fill(part : Array[Token]) -> Array[Char] {
     part.map(t => if t is Literal(c) { c } else { fresh })
   }
+  if patterns.length() > 2 {
+    return group_paths(patterns, fresh)
+  }
   let a = patterns[0]
   let b = patterns[1]
   let paths = if a.length() <= b.length() {
@@ -673,6 +676,131 @@ fn Program::fragment_paths(self : Program) -> Array[Array[Char]]? {
 }
 
 ///|
+// A pair that disagrees on a literal at the same offset cannot start
+// together. In a clique of k such fragments of width at least w, some
+// occurrence starts at k-1 or later, giving a lower bound w+k-1.
+fn group_paths(
+  patterns : Array[Array[Token]],
+  fresh : Char,
+) -> Array[Array[Char]]? {
+  patterns.sort_by((a, b) => b.length() - a.length())
+  let n = patterns.length()
+  // Every occurrence of a narrower rule also hits any fragment
+  // whose literal constraints it forces at a single alignment.
+  let implies = Array::make(n, 0)
+  for i, long in patterns {
+    for j, short in patterns {
+      if i == j || short.length() > long.length() {
+        continue
+      }
+      for off in 0..<=(long.length() - short.length()) {
+        let mut forced = true
+        for k, t in short {
+          if t is Literal(c) {
+            if long[off + k] is Literal(d) && c == d {
+              continue
+            }
+            forced = false
+            break
+          }
+        }
+        if forced {
+          implies[i] = implies[i] | (1 << j)
+          break
+        }
+      }
+    }
+  }
+  let incompatible = Array::make(n, 0)
+  for i, left in patterns {
+    for j in 0..<i {
+      for k, t in left {
+        if t is Literal(c) && patterns[j][k] is Literal(d) && c != d {
+          incompatible[i] = incompatible[i] | (1 << j)
+          break
+        }
+      }
+    }
+  }
+  let paths = []
+  let mut work = 0
+  for mask in 1..<(1 << n) {
+    let mut closure = mask
+    for i in 0..<n {
+      if (mask & (1 << i)) != 0 {
+        closure = closure | implies[i]
+      }
+    }
+    if closure != mask {
+      continue
+    }
+    let mut clique = 0
+    let mut size = 0
+    let mut lower = 0
+    let mut upper = 0
+    let selected = []
+    for i, part in patterns {
+      if (mask & (1 << i)) == 0 {
+        continue
+      }
+      selected.push(part)
+      upper += part.length()
+      if (clique & incompatible[i]) == clique {
+        clique = clique | (1 << i)
+        let bound = part.length() + size
+        if bound > lower {
+          lower = bound
+        }
+        size += 1
+      }
+    }
+    // For a fixed length enumerate placements, not strings. Only literal
+    // constraints need storage; a fresh symbol fills all remaining slots.
+    fn place(index : Int32, path : Array[Char]) -> Array[Char]? {
+      if index == selected.length() {
+        return Some(path)
+      }
+      let part = selected[index]
+      for off in 0..<=(path.length() - part.length()) {
+        work += path.length()
+        if work > 1000000 {
+          return None
+        }
+        let next = path.copy()
+        let mut ok = true
+        for k, t in part {
+          if t is Literal(c) {
+            if next[off + k] != fresh && next[off + k] != c {
+              ok = false
+              break
+            }
+            next[off + k] = c
+          }
+        }
+        if ok && place(index + 1, next) is Some(solution) {
+          return Some(solution)
+        }
+        if work > 1000000 {
+          return None
+        }
+      }
+      None
+    }
+    for length in lower..<=upper {
+      if place(0, Array::make(length, fresh)) is Some(path) {
+        paths.push(path)
+        break
+      }
+      if work > 1000000 {
+        return None
+      }
+    }
+  }
+  paths.sort_by((a, b) => a.length() - b.length())
+  Some(paths)
+}
+
+///|
 // Replay through the ordinary automaton so duplicate rows, opposite
 // actions and the high bit all use the original terminal masks.
 fn Program::seed_fragments(
@@ -688,19 +816,40 @@ fn Program::seed_fragments(
   if cost > budget {
     return false
   }
+  // Each constructed witness matches at least the requested subset.
+  // Distinct replay masks for all closed subsets prove exactness: a
+  // strict superset would collide with a larger subset. Never keep a
+  // partial certificate if replay or its work budget fails.
+  let seen : Map[UInt64, Bool] = Map([])
+  let staged : Array[Node] = []
+  let mut replay_work = 0
   for path in paths {
     let mut parent = 0
     let mut active = self.initial()
     for i, c in path {
+      replay_work += active.length()
+      if replay_work > 4000000 {
+        return false
+      }
       active = self.step(active, c)
       let state : State = if i + 1 == path.length() {
         { active, segment: Name, }
       } else {
         { active: [], segment: Start, }
       }
-      nodes.push({ state, parent, via: c, depth: i + 1, })
-      parent = nodes.length() - 1
+      staged.push({ state, parent, via: c, depth: i + 1, })
+      parent = staged.length()
     }
+    if self.starts.length() > 2 {
+      let mask = self.matches(active)
+      if mask == 0UL || seen.contains(mask) {
+        return false
+      }
+      seen[mask] = true
+    }
+  }
+  for node in staged {
+    nodes.push(node)
   }
   true
 }

@@ -745,3 +745,47 @@ test "floating fragments use shortest compatible overlap and forced containment"
     assert_eq(h.rollback.unwrap().forced, [0])
   }
 }
+
+///|
+test "joint floating fragments preserve all masks, precedence and length bounds" {
+  let rules = [
+    "+**a????????????????b**", "-**c????????????????d**", "+**e????????????????f**",
+    "-**g????????????????h**", "+**i????????????????j**", "-**k????????????????l**",
+  ]
+  for tree_domain in [true, false] {
+    let r = @orderlens.compare(rules, rules.rev(), tree_domain~)
+    assert_eq(r.status, "different")
+    let paths = r.basis.unwrap()
+    assert_eq(paths.length(), 63)
+    assert_eq(paths.filter(x => x.length() == 18).length(), 6)
+    assert_eq(paths.filter(x => x.length() == 19).length(), 15)
+    assert_eq(paths.filter(x => x.length() == 23).length(), 1)
+    assert_eq(r.added.length(), 19)
+    assert_eq(r.removed.length(), 19)
+    assert_eq(
+      @orderlens.compare(rules, rules, tree_domain~).status,
+      "equivalent",
+    )
+    let limited = @orderlens.compare(rules, [], tree_domain~, budget=16)
+    assert_eq(limited.status, "limit")
+    assert_true(limited.basis is None && limited.rollback is None)
+  }
+}
+
+///|
+test "forced subfragments cannot create impossible joint signatures" {
+  let small = "**a????????????????b**"
+  let big = "**xa????????????????by**"
+  let other = "**c????????????????d**"
+  let r = @orderlens.compare(
+    ["+" + small],
+    ["+" + big, "+" + other],
+    tree_domain=true,
+  )
+  assert_eq(r.status, "different")
+  assert_eq(r.basis.unwrap().length(), 5)
+  assert_eq(r.added.length(), 18)
+  assert_eq(r.removed.length(), 18)
+  let shadow = @orderlens.compare([], ["-" + small, "+" + big, "+" + other])
+  assert_eq(shadow.shadow_after, [1])
+}
