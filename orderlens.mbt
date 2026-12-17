@@ -12,6 +12,7 @@ priv enum Token {
 ///|
 priv struct Program {
   code : Array[Token]
+  opposed : Bool
   reversed : Bool
   subsumes_from : Array[Int32]
   starts : Array[Int32]
@@ -80,7 +81,7 @@ let alphabet = "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ._
 // A tree star can cross a slash, but once the literal slash is consumed
 // all paths entering the following fixed segment share one start. Count
 // competing starts again only after another star in that segment.
-fn prefer_suffix(code : Array[Token], starts : Array[Int32]) -> Bool {
+fn widths(code : Array[Token], starts : Array[Int32]) -> (Int32, Int32) {
   fn width(start : Int32, end : Int32, step : Int32) -> Int32 {
     let mut star = false
     let mut literal = false
@@ -129,7 +130,7 @@ fn prefer_suffix(code : Array[Token], starts : Array[Int32]) -> Bool {
       backward = b
     }
   }
-  forward > backward
+  (forward, backward)
 }
 
 ///|
@@ -192,7 +193,8 @@ fn compile(
     ends[pattern] = code.length()
     code.push(End(bit))
   }
-  let reversed = allow_reverse && prefer_suffix(code, starts)
+  let (forward, backward) = widths(code, starts)
+  let reversed = allow_reverse && forward > backward
   if reversed {
     // The grammar (including single dot and dot-dot exclusions) is
     // invariant under reversal. Leave every terminal bit mask in place.
@@ -224,7 +226,14 @@ fn compile(
       }
     }
   }
-  Some({ code, starts, actions, subsumes_from, reversed, })
+  Some({
+    code,
+    starts,
+    actions,
+    subsumes_from,
+    reversed,
+    opposed: forward >= 12 && backward >= 12,
+  })
 }
 
 ///|
@@ -337,7 +346,7 @@ priv struct Node {
 fn Program::trace(self : Program, nodes : Array[Node], index : Int32) -> String {
   let chars = []
   let mut i = index
-  while i > 0 {
+  while nodes[i].parent >= 0 {
     chars.push(nodes[i].via)
     i = nodes[i].parent
   }
@@ -398,6 +407,95 @@ fn Program::initial(self : Program) -> Array[Int32] {
 }
 
 ///|
+// With at most one variable-width token per pattern, total length fixes
+// every star's exit depth. For longer paths the longest anchored prefix
+// and suffix are disjoint. Replace their gap by "a" or "a/a" according
+// to slash presence: all literals, ? and * constraints are preserved,
+// including segment validity at both joins. Stay longer than exact rows.
+fn Program::length_plan(self : Program) -> (Int32, Array[Int32])? {
+  if !self.opposed {
+    return None
+  }
+  let tail = Array::make(self.code.length(), -1)
+  let mut prefix = 0
+  let mut suffix = 0
+  let mut exact = 0
+  for start in self.starts {
+    let mut star = -1
+    let mut end = start
+    while !(self.code[end] is End(_)) {
+      if self.code[end] is (Tree | Star) {
+        if star >= 0 {
+          return None
+        }
+        star = end
+      }
+      end += 1
+    }
+    if star < 0 {
+      if end - start > exact {
+        exact = end - start
+      }
+    } else {
+      tail[star] = end - star - 1
+      if star - start > prefix {
+        prefix = star - start
+      }
+      if tail[star] > suffix {
+        suffix = tail[star]
+      }
+    }
+  }
+  let bound = prefix + suffix + 3
+  // If exact rows are longer, keep the gap padded with ordinary letters.
+  Some((if bound > exact { bound } else { exact + 1 }, tail))
+}
+
+///|
+// Start only patterns able to finish at the requested length. No epsilon
+// branch is needed: even a zero-width star has a unique exit point.
+fn Program::at_length(
+  self : Program,
+  length : Int32,
+  tail : Array[Int32],
+) -> Array[Int32] {
+  let active = []
+  for start in self.starts {
+    let mut i = start
+    while tail[i] < 0 && !(self.code[i] is End(_)) {
+      i += 1
+    }
+    if (tail[i] < 0 && i - start == length) ||
+      (tail[i] >= 0 && i - start + tail[i] <= length) {
+      active.push(if tail[start] == length { start + 1 } else { start })
+    }
+  }
+  active
+}
+
+///|
+fn Program::length_step(
+  self : Program,
+  active : Array[Int32],
+  c : Char,
+  remaining : Int32,
+  tail : Array[Int32],
+) -> Array[Int32] {
+  let out = []
+  for pos in active {
+    let next = match self.code[pos] {
+      Tree => pos
+      Star => if c == '/' { continue } else { pos }
+      One => if c == '/' { continue } else { pos + 1 }
+      Literal(ch) => if ch != c { continue } else { pos + 1 }
+      End(_) => continue
+    }
+    out.push(if tail[next] == remaining { next + 1 } else { next })
+  }
+  out
+}
+
+///|
 /// Compare ordered filters on nonempty relative paths without empty segments.
 /// With tree_domain, restrict every proof to single files accepted by
 /// audit_tree (no . or .. segment, at most 4096 ASCII characters).
@@ -446,7 +544,10 @@ pub fn compare(
     return blank
   }
   guard compile(before + after, tree_domain) is Some(p) else { return blank }
-  let start = p.initial()
+  let (bound, tail) = p.length_plan().unwrap_or((0, []))
+  let mut length = 0
+  let mut level = -1
+  let start = if bound == 0 { p.initial() } else { [] }
   let root = { active: start, segment: Start, }
   let nodes : Array[Node] = [{ state: root, parent: -1, via: '/', depth: 0, }]
   let visited : Map[State, Bool] = Map([])
@@ -465,7 +566,32 @@ pub fn compare(
   let mut work = 0
   let mut stored = start.length()
   let mut truncated = false
-  while head < nodes.length() {
+  while head < nodes.length() || (!truncated && length < bound) {
+    if head == nodes.length() {
+      length += 1
+      let active = p.at_length(length, tail)
+      if active.is_empty() {
+        continue
+      }
+      stored += active.length()
+      if nodes.length() >= budget || stored > 1500000 {
+        truncated = true
+        break
+      }
+      nodes.push({
+        state: { active, segment: Start, },
+        parent: -1,
+        via: '/',
+        depth: 0,
+      })
+      level = -1
+    }
+    // A fixed-length search merges only within one depth. The same
+    // active positions with less room left can have different exits.
+    if bound > 0 && level != nodes[head].depth {
+      visited.clear()
+      level = nodes[head].depth
+    }
     let state = nodes[head].state
     // For an identical set of matching rows, all winners, fallbacks and
     // deletion outcomes coincide. Only its first BFS path can be shortest.
@@ -532,7 +658,9 @@ pub fn compare(
     // The queue still contains a BFS prefix, including any earlier witnesses.
     // BFS first visits a state at minimum depth. Any later visit has
     // no more room for suffixes, so depth need not enter the state key.
-    if truncated || (tree_domain && nodes[head].depth == MAX_PATH) {
+    if truncated ||
+      (bound > 0 && level == length) ||
+      (tree_domain && nodes[head].depth == MAX_PATH) {
       head += 1
       continue
     }
@@ -561,7 +689,11 @@ pub fn compare(
       } else {
         Name
       }
-      let next = p.step(state.active, c)
+      let next = if bound > 0 {
+        p.length_step(state.active, c, length - level - 1, tail)
+      } else {
+        p.step(state.active, c)
+      }
       if next.is_empty() {
         continue
       }

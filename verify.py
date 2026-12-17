@@ -331,9 +331,13 @@ print("PASS exact finite model", len(tiny)*2*3, "single-rule deletions and block
 
 # A contraction alone passes. An incomplete contraction cannot prove safety.
 suffix = ["+**a"+"?"*14]
-wide = suffix + ["+"+"?"*14+"b**"]
+opposed_pair = suffix + ["+"+"?"*14+"b**"]
+# Two stars in the same pattern still exercise the general BFS cutoff.
+wide = ["+**a"+"?"*14+"b**"]
 for old,new,code in [(["+**"],["+src/**"],0),([],[],0),(["+x"],["+y"],1),
-                     (suffix,[],0),([],suffix,1),(wide,[],2),([],wide,2),
+                     (suffix,[],0),([],suffix,1),(opposed_pair,[],0),([],opposed_pair,1),
+                     (opposed_pair+["+x"],[],0),([],opposed_pair+["+x"],1),
+                     (wide,[],2),([],wide,2),
                      (wide+["+x"],[],2),([],wide+["+x"],1),(["+***"],[],2)]:
     data = json.dumps(dict(before=old,after=new))
     p = subprocess.run(["node","cli.cjs","--no-expand"],input=data,text=True,capture_output=True)
@@ -341,7 +345,7 @@ for old,new,code in [(["+**"],["+src/**"],0),([],[],0),(["+x"],["+y"],1),
 for rows in [("{}",'{"before":[],"after":["+a"]}'),('{"before":[],"after":["+a"]}',"{}")]:
     p=subprocess.run(["node","cli.cjs","--no-expand"],input="\n".join(rows),text=True,capture_output=True)
     assert p.returncode==2
-print("PASS 12 no-expansion CI checks including both cutoffs and mixed batches")
+print("PASS 16 no-expansion CI checks including both cutoffs and mixed batches")
 
 # Inventory gates fail on any change. An empty list is not a passing check.
 stable = json.dumps(dict(before=["+a"],after=["+**"],paths=["a"]))
@@ -511,3 +515,46 @@ with tempfile.TemporaryDirectory() as tmp:
                 p=subprocess.run([sys.executable,"check_zip.py",str(policy),str(z),*extra],capture_output=True)
                 assert p.returncode==expected and b"Traceback" not in p.stderr,(old,expected,p)
 print("PASS local and central ZIP names agree for files and directories")
+
+# Opposed anchors. At any length only two character positions and whether
+# the intervening gap contains a slash can affect these four predicates.
+# Enumerate their product with regexes, including overlapping anchors.
+def opposed_cases():
+    for m,n in product([12,13,16,19], repeat=2):
+        for left,right in product("ab", repeat=2):
+            yield ["+*"+left+"?"*m, "-**"+left+"?"*m,
+                   "+"+"?"*n+right+"*", "-"+"?"*n+right+"**"], m, n
+
+opposed = list(opposed_cases())
+requests = "".join(json.dumps(dict(before=t[:2],after=t[2:]))+"\n" for t,_,_ in opposed)
+for flags in [[],["--tree-domain"]]:
+    rows = subprocess.run(["node","cli.cjs",*flags],input=requests,text=True,
+                          capture_output=True,check=True).stdout.splitlines()
+    assert len(rows)==len(opposed)
+    for line,(t,m,n) in zip(rows,opposed):
+        report = json.loads(line)
+        assert report["status"]=="different", (t,report["status"])
+        regex = [compile_rule(rule) for rule in t]
+        def mask(path):
+            return tuple(i for i,p in enumerate(regex) if p(path))
+        shortest = {}
+        for length in range(min(m,n)+1,m+n+7):
+            slots = sorted({length-m-1,n} & set(range(length)))
+            # One separator suffices. Its position determines which
+            # anchored spans it breaks. All other free characters are c.
+            for chars in product("abc", repeat=len(slots)):
+                path = ["c"]*length
+                for i,c in zip(slots,chars):
+                    path[i]=c
+                for sep in [None,*range(1,length-1)]:
+                    sample = path.copy()
+                    if sep is not None:
+                        sample[sep]="/"
+                    bits = mask("".join(sample))
+                    if bits:
+                        shortest.setdefault(bits,length)
+        actual = {mask(x):len(x) for x in report["basis"]}
+        assert actual==shortest, (t,actual,shortest)
+        assert len(report["basis"])==len(shortest)
+        assert len(report["added"])==n+1 and len(report["removed"])==m+1
+print("PASS 128 opposed-anchor bases vs regex enumeration in two path domains")

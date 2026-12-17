@@ -611,3 +611,67 @@ test "directory separator resets competing starts even after a tree star" {
     )
   }
 }
+
+///|
+test "opposed anchors preserve intersections, priority and budget uncertainty" {
+  for star in ["*", "**"] {
+    let a = "+" + star + "a????????????????"
+    let b = "+????????????????b" + star
+    for tree_domain in [true, false] {
+      let r = @orderlens.compare([a], [b], tree_domain~)
+      assert_eq(r.status, "different")
+      assert_eq(r.added.length(), 17)
+      assert_eq(r.removed.length(), 17)
+      let paths = r.basis.unwrap()
+      assert_eq(paths.length(), 3)
+      let check = @orderlens.audit([a], [b], paths).unwrap()
+      assert_eq(check.added, [r.added])
+      assert_eq(check.removed, [r.removed])
+      assert_eq(check.unchanged, 1)
+      assert_eq(
+        @orderlens.compare([a, b], [b, a], tree_domain~).status,
+        "equivalent",
+      )
+      assert_eq(
+        @orderlens.compare([], [a, b], tree_domain~).rollback.unwrap().forced,
+        [0, 1],
+      )
+      let small = @orderlens.compare([a], [b], tree_domain~, budget=5)
+      assert_eq(small.status, "limit")
+      assert_true(small.rollback is None)
+    }
+  }
+}
+
+///|
+test "length layers keep exact rows, tree exclusions and partial proofs separate" {
+  let fixed = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  let rules = [
+    "+*b????????????",
+    "+?????????????c**",
+    "+.",
+    "+..",
+    "+x/*",
+    "+" + fixed,
+  ]
+  for tree_domain in [true, false] {
+    let r = @orderlens.compare([], rules, tree_domain~)
+    assert_eq(r.status, "different")
+    assert_eq(r.examples_after[5], fixed)
+    assert_eq(r.shadow_after, if tree_domain { [2, 3] } else { [] })
+    assert_eq(r.added.length(), if tree_domain { 3 } else { 1 })
+    let partial = @orderlens.compare(
+      [],
+      rules,
+      tree_domain~,
+      budget=r.states - 1,
+    )
+    assert_eq(partial.status, "different_partial")
+    assert_eq(partial.added, r.added)
+    assert_true(partial.basis is None && partial.rollback is None)
+    assert_eq(
+      @orderlens.compare([], rules, tree_domain~, budget=r.states).status,
+      "different",
+    )
+  }
+}
