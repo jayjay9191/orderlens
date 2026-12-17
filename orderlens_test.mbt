@@ -789,3 +789,42 @@ test "forced subfragments cannot create impossible joint signatures" {
   let shadow = @orderlens.compare([], ["-" + small, "+" + big, "+" + other])
   assert_eq(shadow.shadow_after, [1])
 }
+
+///|
+test "prefix suffix and floating fragments compete at fixed endpoints" {
+  let rows = [
+    "+a????????????????b**", "-**c????????????????d", "+**e????????????????f**",
+    "-**g????????????????h**",
+  ]
+  for tree_domain in [true, false] {
+    let r = @orderlens.compare(rows, rows.rev(), tree_domain~)
+    assert_eq(r.status, "different")
+    let paths = r.basis.unwrap()
+    assert_eq(paths.length(), 15)
+    for width in 18..<=21 {
+      assert_eq(
+        paths.filter(p => p.length() == width).length(),
+        [4, 6, 4, 1][width - 18],
+      )
+    }
+    assert_eq(r.added.length(), 19)
+    assert_eq(r.removed.length(), 19)
+    let tight = @orderlens.compare(rows, rows.rev(), tree_domain~, budget=16)
+    assert_eq(tight.status, "limit")
+    assert_true(tight.basis is None)
+    let clash = @orderlens.compare(
+      [],
+      rows + ["+z????????????????b**"],
+      tree_domain~,
+    )
+    assert_eq(clash.basis.unwrap().length(), 23)
+  }
+}
+
+///|
+test "equal minimum prefix and floating witnesses do not prove equivalence" {
+  let r = @orderlens.compare(["+a????????????????b**"], [
+    "+**a????????????????b**",
+  ])
+  assert_true(r.status == "limit" || r.status == "different")
+}

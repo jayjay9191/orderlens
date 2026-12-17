@@ -575,14 +575,17 @@ fn Program::length_step(
 }
 
 ///|
-// Two unanchored fixed-width fragments have at most three nonempty
-// signatures. Use the same surrounding wildcard on both patterns, so
-// extracting a matching fragment preserves the domain of both rules.
+// Fixed-width fragments with matching wildcard kinds. A missing leading
+// or trailing wildcard pins that occurrence to the corresponding endpoint.
 fn Program::fragment_paths(self : Program) -> Array[Array[Char]]? {
   if !self.opposed || self.starts.length() < 2 || self.starts.length() > 10 {
     return None
   }
-  let tree = self.code[self.starts[0]] is Tree
+  let mut first_edge = self.starts[0]
+  while self.code[first_edge] is Literal(_) || self.code[first_edge] is One {
+    first_edge += 1
+  }
+  let tree = self.code[first_edge] is Tree
   fn edge(t : Token) -> Bool {
     if tree {
       t is Tree
@@ -591,14 +594,14 @@ fn Program::fragment_paths(self : Program) -> Array[Array[Char]]? {
     }
   }
   let patterns : Array[Array[Token]] = []
+  let fragments = []
+  let mut pinned = false
   let used = Array::make(128, false)
   for start in self.starts {
-    if !edge(self.code[start]) {
-      return None
-    }
+    let prefix = !edge(self.code[start])
     let part = []
-    let mut i = start + 1
-    while !edge(self.code[i]) {
+    let mut i = if prefix { start } else { start + 1 }
+    while !edge(self.code[i]) && !(self.code[i] is End(_)) {
       match self.code[i] {
         One => ()
         Literal(c) => {
@@ -612,10 +615,15 @@ fn Program::fragment_paths(self : Program) -> Array[Array[Char]]? {
       part.push(self.code[i])
       i += 1
     }
-    if part.length() < 3 || !(self.code[i + 1] is End(_)) {
+    let suffix = self.code[i] is End(_)
+    if part.length() < 3 ||
+      (prefix && suffix) ||
+      (!suffix && !(self.code[i + 1] is End(_))) {
       return None
     }
     patterns.push(part)
+    fragments.push((part, prefix, suffix))
+    pinned = pinned || prefix || suffix
   }
   // Filling every ? with a fresh character defeats every avoidable
   // occurrence of the other fragment simultaneously. If it still matches,
@@ -633,8 +641,13 @@ fn Program::fragment_paths(self : Program) -> Array[Array[Char]]? {
   fn fill(part : Array[Token]) -> Array[Char] {
     part.map(t => if t is Literal(c) { c } else { fresh })
   }
+  // The two-floating-fragment shortcut permits duplicate masks. A pinned
+  // pair can share its shortest witness yet differ on longer paths.
+  if pinned && patterns.length() == 2 {
+    return None
+  }
   if patterns.length() > 2 {
-    return group_paths(patterns, fresh)
+    return group_paths(fragments, fresh)
   }
   let a = patterns[0]
   let b = patterns[1]
@@ -680,10 +693,11 @@ fn Program::fragment_paths(self : Program) -> Array[Array[Char]]? {
 // together. In a clique of k such fragments of width at least w, some
 // occurrence starts at k-1 or later, giving a lower bound w+k-1.
 fn group_paths(
-  patterns : Array[Array[Token]],
+  fragments : Array[(Array[Token], Bool, Bool)],
   fresh : Char,
 ) -> Array[Array[Char]]? {
-  patterns.sort_by((a, b) => b.length() - a.length())
+  fragments.sort_by((a, b) => b.0.length() - a.0.length())
+  let patterns = fragments.map(f => f.0)
   let n = patterns.length()
   // Every occurrence of a narrower rule also hits any fragment
   // whose literal constraints it forces at a single alignment.
@@ -694,6 +708,13 @@ fn group_paths(
         continue
       }
       for off in 0..<=(long.length() - short.length()) {
+        if (fragments[j].1 && (!fragments[i].1 || off != 0)) ||
+          (
+            fragments[j].2 &&
+            (!fragments[i].2 || off + short.length() != long.length())
+          ) {
+          continue
+        }
         let mut forced = true
         for k, t in short {
           if t is Literal(c) {
@@ -743,7 +764,7 @@ fn group_paths(
       if (mask & (1 << i)) == 0 {
         continue
       }
-      selected.push(part)
+      selected.push(fragments[i])
       upper += part.length()
       if (clique & incompatible[i]) == clique {
         clique = clique | (1 << i)
@@ -754,14 +775,21 @@ fn group_paths(
         size += 1
       }
     }
+    // Pin endpoints before branching so incompatible anchors fail immediately.
+    selected.sort_by((a, b) => {
+      (if a.1 || a.2 { 0 } else { 1 }) - (if b.1 || b.2 { 0 } else { 1 })
+    })
     // For a fixed length enumerate placements, not strings. Only literal
     // constraints need storage; a fresh symbol fills all remaining slots.
     fn place(index : Int32, path : Array[Char]) -> Array[Char]? {
       if index == selected.length() {
         return Some(path)
       }
-      let part = selected[index]
-      for off in 0..<=(path.length() - part.length()) {
+      let (part, prefix, suffix) = selected[index]
+      let last = path.length() - part.length()
+      let lo = if suffix { last } else { 0 }
+      let hi = if prefix { 0 } else { last }
+      for off in lo..<=hi {
         work += path.length()
         if work > 1000000 {
           return None
@@ -786,6 +814,9 @@ fn group_paths(
       }
       None
     }
+    // Removing uncovered gaps preserves the required occurrences and
+    // both endpoint constraints. Thus sum(widths) suffices for feasibility.
+    // Two incompatible prefixes or suffixes may have no joint witness.
     for length in lower..<=upper {
       if place(0, Array::make(length, fresh)) is Some(path) {
         paths.push(path)

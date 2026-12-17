@@ -569,14 +569,20 @@ print("PASS 128 opposed-anchor bases vs regex enumeration in two path domains")
 for star in ("*", "**"):
     for count in (3, 4, 6, 8):
         group = ["+"+star+chr(97+2*i)+"?"*16+chr(98+2*i)+star for i in range(count)]
-        predicates = [compile_rule(v) for v in group]
-        expected = {mask:17+bin(mask).count("1") for mask in range(1,1<<count)}
-        for opts in ([],["--tree-domain"]):
-            job = subprocess.run(["node","cli.cjs",*opts], input=json.dumps(
-                dict(before=group,after=group[::-1])),capture_output=True,text=True,check=True)
-            result = json.loads(job.stdout)
-            assert result["status"]=="equivalent" and len(result["basis"])==len(expected)
-            measured = {sum(1<<i for i,f in enumerate(predicates) if f(path)):len(path)
-                        for path in result["basis"]}
-            assert measured==expected, (star,count,opts)
-print("PASS 16 multi-fragment bases and shortest lengths vs independent regex masks")
+        # Pin the first and last starts in the second family. The same
+        # shortest lengths remain attainable by ordering these starts first/last.
+        pinned = group.copy()
+        pinned[0] = "+" + group[0][1+len(star):]
+        pinned[1] = group[1][:-len(star)]
+        for group in (group, pinned):
+            predicates = [compile_rule(v) for v in group]
+            expected = {mask:17+bin(mask).count("1") for mask in range(1,1<<count)}
+            for opts in ([],["--tree-domain"]):
+                job = subprocess.run(["node","cli.cjs",*opts], input=json.dumps(
+                    dict(before=group,after=group[::-1])),capture_output=True,text=True,check=True)
+                result = json.loads(job.stdout)
+                assert result["status"]=="equivalent" and len(result["basis"])==len(expected)
+                measured = {sum(1<<i for i,f in enumerate(predicates) if f(path)):len(path)
+                            for path in result["basis"]}
+                assert measured==expected, (star,count,opts)
+print("PASS 32 floating and anchored multi-fragment bases and shortest lengths vs independent regex masks")
