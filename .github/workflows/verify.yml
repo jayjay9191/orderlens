@@ -90,6 +90,14 @@ jobs:
           const summary = () => document.getElementById('inventory-summary').textContent
           if (summary().includes('未列入')) throw Error('displayed path counted as missing')
           setText('files','a'.repeat(17)+'\n'+'a'.repeat(18))
+          if (!summary().includes('新增 2 项') || summary().includes('未列入')) throw Error('complete group count')
+          if (document.querySelector('#directions tbody tr td:last-child')?.textContent !== '2') throw Error('group missing inventory hits')
+          // Two variable spans in one pattern still reach the general search cap.
+          setText('b',suffix+'a**')
+          setText('files','a'.repeat(18))
+          if (document.getElementById('title').textContent !== '清单已证实差异') throw Error('inventory fallback missing')
+          if (summary().includes('未列入')) throw Error('fallback path counted as missing')
+          setText('files','a'.repeat(18)+'\n'+'a'.repeat(19))
           if (!summary().includes('1 项未列入')) throw Error('second file unaccounted for')
           setText('files','src/\nsrc/test file')
           if (!document.getElementById('inventory').textContent.includes('第 2 行')) throw Error('invalid file index')
