@@ -77,11 +77,11 @@ let alphabet = "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ._
 
 ///|
 // Estimate the widest set of competing wildcard starts in each direction.
-// A segment star cannot sustain competing starts across a slash. A tree
-// star can. Questions immediately before another star are subsumed by add.
+// A tree star can cross a slash, but once the literal slash is consumed
+// all paths entering the following fixed segment share one start. Count
+// competing starts again only after another star in that segment.
 fn prefer_suffix(code : Array[Token], starts : Array[Int32]) -> Bool {
   fn width(start : Int32, end : Int32, step : Int32) -> Int32 {
-    let mut tree = false
     let mut star = false
     let mut literal = false
     let mut questions = 0
@@ -90,7 +90,6 @@ fn prefer_suffix(code : Array[Token], starts : Array[Int32]) -> Bool {
       match code[i] {
         Star | Tree => {
           star = true
-          tree = code[i] is Tree
           literal = false
           questions = 0
         }
@@ -98,7 +97,7 @@ fn prefer_suffix(code : Array[Token], starts : Array[Int32]) -> Bool {
           if questions > widest {
             widest = questions
           }
-          if c == '/' && !tree {
+          if c == '/' {
             star = false
             questions = 0
           }

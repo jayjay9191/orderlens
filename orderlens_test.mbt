@@ -592,3 +592,22 @@ test "internal wildcard directory keeps the shortest rollback proof" {
     }
   }
 }
+
+///|
+test "directory separator resets competing starts even after a tree star" {
+  let rules = ["+**/b????????????????????.zip", "+????????????????c**"]
+  for tree_domain in [true, false] {
+    let r = @orderlens.compare([], rules, tree_domain~, budget=256)
+    assert_eq(r.status, "different")
+    assert_eq(r.added, "aaaaaaaaaaaaaaaac")
+    assert_eq(r.rollback.unwrap().forced, [0, 1])
+    assert_eq(
+      @orderlens.compare(rules, rules, tree_domain~, budget=256).status,
+      "equivalent",
+    )
+    assert_eq(
+      @orderlens.compare(rules, [], tree_domain~, budget=256).removed,
+      r.added,
+    )
+  }
+}
