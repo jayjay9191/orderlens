@@ -45,7 +45,7 @@ test "do not conflate a budget cutoff with equivalence" {
 
 ///|
 test "invalid pattern syntax and bounds" {
-  for rule in ["+", "bad", "-***", "+[x]", "+🐈"] {
+  for rule in ["+", "bad", "-***", "+[x]", "+馃悎"] {
     assert_eq(@orderlens.compare([rule], []).status, "invalid")
   }
   assert_eq(@orderlens.compare(Array::make(65, "+a"), []).status, "invalid")
@@ -213,7 +213,7 @@ test "prefix cache survives backtracking, dead branches, duplicates and strict v
   let m = @orderlens.audit(rules, [], paths).unwrap()
   assert_eq(m.removed, ["ab", "ab/d", "a/b", "a/b"])
   assert_eq(m.unchanged, 5)
-  for bad in ["x/yz?", "x/yz🐈", "ab/c//d", "ab/d/"] {
+  for bad in ["x/yz?", "x/yz馃悎", "ab/c//d", "ab/d/"] {
     assert_true(@orderlens.audit(rules, [], paths + [bad]) is None)
   }
   let long = String::from_array(Array::make(4096, 'a'))
@@ -230,7 +230,7 @@ test "reverse inventory preserves row order and rejects invalid shared suffixes"
   let m = @orderlens.audit([], rules, paths).unwrap()
   assert_eq(m.added, ["b12.zip", "x/b12.zip", "b12.zip"])
   assert_eq(m.deletion_counts_after, [1, 3])
-  for bad in ["?a12.zip", "🐈a12.zip", "a//a12.zip"] {
+  for bad in ["?a12.zip", "馃悎a12.zip", "a//a12.zip"] {
     assert_true(@orderlens.audit([], rules, paths + [bad]) is None)
   }
 }
@@ -447,7 +447,7 @@ test "partition names use literal percent and equals without URI decoding" {
 
 ///|
 test "file and directory errors identify the original row before sorting" {
-  for bad in ["bad name", "bad name/", "x/café", "x/?", "x/🐈"] {
+  for bad in ["bad name", "bad name/", "x/caf茅", "x/?", "x/馃悎"] {
     guard @orderlens.audit_tree([], ["+**"], ["z", "dir/", bad, "a"]) is Err(e) else {
       fail("unsupported path accepted")
     }
@@ -826,5 +826,30 @@ test "equal minimum prefix and floating witnesses do not prove equivalence" {
   let r = @orderlens.compare(["+a????????????????b**"], [
     "+**a????????????????b**",
   ])
-  assert_true(r.status == "limit" || r.status == "different")
+  assert_eq(r.status, "different")
+  assert_eq(r.added.length(), 19)
+  assert_eq(r.removed, "")
+  assert_eq(r.basis.unwrap().length(), 2)
+}
+
+///|
+test "a shared fragment must sometimes move off an endpoint" {
+  let part = "a????????????????b"
+  for star in ["*", "**"] {
+    let free = star + part + star
+    for pin in [part + star, star + part] {
+      let rules = [
+        "+" + pin,
+        "-" + free,
+        "+" + star + "c????????????????d" + star,
+      ]
+      for tree_domain in [true, false] {
+        let r = @orderlens.compare(rules, rules.rev(), tree_domain~)
+        assert_eq(r.status, "different")
+        assert_eq(r.basis.unwrap().length(), 5)
+        assert_eq(r.added.length(), 19)
+        assert_eq(r.removed.length(), 18)
+      }
+    }
+  }
 }

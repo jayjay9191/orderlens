@@ -577,7 +577,7 @@ fn Program::length_step(
 ///|
 // Fixed-width fragments with matching wildcard kinds. A missing leading
 // or trailing wildcard pins that occurrence to the corresponding endpoint.
-fn Program::fragment_paths(self : Program) -> Array[Array[Char]]? {
+fn Program::fragment_paths(self : Program) -> (Array[Array[Char]], Bool)? {
   if !self.opposed || self.starts.length() < 2 || self.starts.length() > 10 {
     return None
   }
@@ -641,13 +641,11 @@ fn Program::fragment_paths(self : Program) -> Array[Array[Char]]? {
   fn fill(part : Array[Token]) -> Array[Char] {
     part.map(t => if t is Literal(c) { c } else { fresh })
   }
-  // The two-floating-fragment shortcut permits duplicate masks. A pinned
-  // pair can share its shortest witness yet differ on longer paths.
-  if pinned && patterns.length() == 2 {
-    return None
-  }
-  if patterns.length() > 2 {
-    return group_paths(fragments, fresh)
+  // A pinned pair may need extra space to avoid the excluded endpoint.
+  // Require distinct replay masks for every placement-derived certificate.
+  if pinned || patterns.length() > 2 {
+    guard group_paths(fragments, fresh) is Some(paths) else { return None }
+    return Some((paths, true))
   }
   let a = patterns[0]
   let b = patterns[1]
@@ -685,7 +683,7 @@ fn Program::fragment_paths(self : Program) -> Array[Array[Char]]? {
     }
   }
   paths.push(best)
-  Some(paths)
+  Some((paths, false))
 }
 
 ///|
@@ -702,17 +700,16 @@ fn group_paths(
   // Every occurrence of a narrower rule also hits any fragment
   // whose literal constraints it forces at a single alignment.
   let implies = Array::make(n, 0)
+  let at_start = Array::make(n, 0)
+  let at_end = Array::make(n, 0)
   for i, long in patterns {
     for j, short in patterns {
       if i == j || short.length() > long.length() {
         continue
       }
       for off in 0..<=(long.length() - short.length()) {
-        if (fragments[j].1 && (!fragments[i].1 || off != 0)) ||
-          (
-            fragments[j].2 &&
-            (!fragments[i].2 || off + short.length() != long.length())
-          ) {
+        if (fragments[j].1 && off != 0) ||
+          (fragments[j].2 && off + short.length() != long.length()) {
           continue
         }
         let mut forced = true
@@ -726,7 +723,15 @@ fn group_paths(
           }
         }
         if forced {
-          implies[i] = implies[i] | (1 << j)
+          // An otherwise free occurrence may force another row only
+          // when it touches one endpoint. Record the conditional implication.
+          if fragments[j].1 && !fragments[i].1 {
+            at_start[i] = at_start[i] | (1 << j)
+          } else if fragments[j].2 && !fragments[i].2 {
+            at_end[i] = at_end[i] | (1 << j)
+          } else {
+            implies[i] = implies[i] | (1 << j)
+          }
           break
         }
       }
@@ -760,11 +765,22 @@ fn group_paths(
     let mut lower = 0
     let mut upper = 0
     let selected = []
+    let mut margins = 0
     for i, part in patterns {
       if (mask & (1 << i)) == 0 {
         continue
       }
-      selected.push(fragments[i])
+      let skip_left = (at_start[i] & mask) != at_start[i]
+      let skip_right = (at_end[i] & mask) != at_end[i]
+      if skip_left {
+        margins = margins | 1
+      }
+      if skip_right {
+        margins = margins | 2
+      }
+      selected.push(
+        (part, fragments[i].1, fragments[i].2, skip_left, skip_right),
+      )
       upper += part.length()
       if (clique & incompatible[i]) == clique {
         clique = clique | (1 << i)
@@ -785,11 +801,15 @@ fn group_paths(
       if index == selected.length() {
         return Some(path)
       }
-      let (part, prefix, suffix) = selected[index]
+      let (part, prefix, suffix, skip_left, skip_right) = selected[index]
       let last = path.length() - part.length()
-      let lo = if suffix { last } else { 0 }
-      let hi = if prefix { 0 } else { last }
-      for off in lo..<=hi {
+      let lo = if skip_left { 1 } else { 0 }
+      let hi = if skip_right { last - 1 } else { last }
+      if hi < lo {
+        return None
+      }
+      for
+        off in (if suffix { last } else { lo })..<=(if prefix { 0 } else { hi }) {
         work += path.length()
         if work > 1000000 {
           return None
@@ -814,8 +834,11 @@ fn group_paths(
       }
       None
     }
-    // Removing uncovered gaps preserves the required occurrences and
-    // both endpoint constraints. Thus sum(widths) suffices for feasibility.
+    // Compress uncovered gaps. Keeping one spare character on each
+    // forbidden side suffices, even when the gap is between two anchors.
+    // A spare can be needed to separate a pinned occurrence from the
+    // opposite endpoint. No other placement tests depend on gap lengths.
+    upper += (margins & 1) + (margins >> 1)
     // Two incompatible prefixes or suffixes may have no joint witness.
     for length in lower..<=upper {
       if place(0, Array::make(length, fresh)) is Some(path) {
@@ -839,7 +862,7 @@ fn Program::seed_fragments(
   nodes : Array[Node],
   budget : Int32,
 ) -> Bool {
-  guard self.fragment_paths() is Some(paths) else { return false }
+  guard self.fragment_paths() is Some((paths, strict)) else { return false }
   let mut cost = 1
   for path in paths {
     cost += path.length()
@@ -871,7 +894,7 @@ fn Program::seed_fragments(
       staged.push({ state, parent, via: c, depth: i + 1, })
       parent = staged.length()
     }
-    if self.starts.length() > 2 {
+    if strict {
       let mask = self.matches(active)
       if mask == 0UL || seen.contains(mask) {
         return false

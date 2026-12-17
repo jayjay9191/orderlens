@@ -73,3 +73,28 @@ test "quickstart replay a hidden file" {
   assert_eq(diff.added, ["src/.a"])
 }
 ```
+
+## 发布前检查带哈希的前端资源
+
+假设构建工具只应收录根目录的 asset 文件。把规则改成允许任意前缀后，当前清单仍然相同，下一次构建却可能误收预览目录的脚本。问号在这里接受任意单个非斜杠字符，并不验证十六进制格式。
+
+```mbt check
+///|
+test "quickstart asset expansion before a preview file exists" {
+  let old = ["+asset-????????????????.js"]
+  let new = ["+**asset-????????????????.js"]
+  let asset = "asset-0123456789abcdef.js"
+  guard @orderlens.audit_tree(old, new, [asset]) is Ok(now) else {
+    fail("invalid manifest")
+  }
+  assert_true(now.added.is_empty())
+  let report = @orderlens.compare(old, new, tree_domain=true)
+  assert_eq(report.status, "different")
+  assert_eq(report.added.length(), asset.length() + 1)
+  let preview = "preview/" + asset
+  guard @orderlens.audit_tree(old, new, [asset, preview]) is Ok(next) else {
+    fail("invalid preview path")
+  }
+  assert_eq(next.added, [preview])
+}
+```
