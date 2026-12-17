@@ -332,11 +332,14 @@ print("PASS exact finite model", len(tiny)*2*3, "single-rule deletions and block
 # A contraction alone passes. An incomplete contraction cannot prove safety.
 suffix = ["+**a"+"?"*14]
 opposed_pair = suffix + ["+"+"?"*14+"b**"]
-# Two stars in the same pattern still exercise the general BFS cutoff.
-wide = ["+**a"+"?"*14+"b**"]
+# One pattern splits, two admit overlap analysis, three require the general search.
+single = ["+**a"+"?"*14+"b**"]
+pair = single + ["+**c"+"?"*14+"d**"]
+wide = pair + ["+**e"+"?"*14+"f**"]
 for old,new,code in [(["+**"],["+src/**"],0),([],[],0),(["+x"],["+y"],1),
                      (suffix,[],0),([],suffix,1),(opposed_pair,[],0),([],opposed_pair,1),
                      (opposed_pair+["+x"],[],0),([],opposed_pair+["+x"],1),
+                     (single,[],0),([],single,1),(pair,[],0),([],pair,1),
                      (wide,[],2),([],wide,2),
                      (wide+["+x"],[],2),([],wide+["+x"],1),(["+***"],[],2)]:
     data = json.dumps(dict(before=old,after=new))
@@ -345,7 +348,7 @@ for old,new,code in [(["+**"],["+src/**"],0),([],[],0),(["+x"],["+y"],1),
 for rows in [("{}",'{"before":[],"after":["+a"]}'),('{"before":[],"after":["+a"]}',"{}")]:
     p=subprocess.run(["node","cli.cjs","--no-expand"],input="\n".join(rows),text=True,capture_output=True)
     assert p.returncode==2
-print("PASS 16 no-expansion CI checks including both cutoffs and mixed batches")
+print("PASS 20 no-expansion CI checks including both cutoffs and mixed batches")
 
 # Inventory gates fail on any change. An empty list is not a passing check.
 stable = json.dumps(dict(before=["+a"],after=["+**"],paths=["a"]))

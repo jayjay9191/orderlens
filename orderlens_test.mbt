@@ -675,3 +675,73 @@ test "length layers keep exact rows, tree exclusions and partial proofs separate
     )
   }
 }
+
+///|
+test "split independent multi-star branches only after competing rows settle" {
+  let body = "**a????????????????b**"
+  let hit = "aaaaaaaaaaaaaaaaab"
+  for tree_domain in [true, false] {
+    let r = @orderlens.compare(
+      ["-" + body, "+" + body],
+      ["+" + body],
+      tree_domain~,
+      budget=512,
+    )
+    assert_eq(r.status, "different")
+    assert_eq(r.added, hit)
+    assert_eq(r.shadow_before, [1])
+    assert_eq(r.rollback.unwrap().forced, [0])
+    let pair = @orderlens.compare(
+      ["+src/" + body],
+      ["+lib/" + body],
+      tree_domain~,
+      budget=512,
+    )
+    assert_eq(pair.removed, "src/" + hit)
+    assert_eq(pair.added, "lib/" + hit)
+    let covered = @orderlens.compare(
+      ["+**"],
+      ["-" + body, "+**"],
+      tree_domain~,
+      budget=512,
+    )
+    assert_eq(covered.status, "different")
+    assert_eq(covered.removed, hit)
+    assert_eq(covered.basis.unwrap().length(), 2)
+    assert_eq(covered.rollback.unwrap().forced, [0])
+    assert_eq(
+      @orderlens.compare(["+" + body], ["+" + body], tree_domain~, budget=512).status,
+      "equivalent",
+    )
+  }
+}
+
+///|
+test "floating fragments use shortest compatible overlap and forced containment" {
+  let a = "**a????????????????b**"
+  let b = "**c????????????????d**"
+  for tree_domain in [true, false] {
+    let r = @orderlens.compare(["+" + a], ["+" + b], tree_domain~, budget=128)
+    assert_eq(r.status, "different")
+    let paths = r.basis.unwrap()
+    assert_eq(paths.map(x => x.length()), [18, 18, 19])
+    let audit = @orderlens.audit(["+" + a], ["+" + b], paths).unwrap()
+    assert_eq(audit.added, [r.added])
+    assert_eq(audit.removed, [r.removed])
+    assert_eq(audit.unchanged, 1)
+    let nested = "**xa????????????????by**"
+    let c = @orderlens.compare(
+      ["+" + a],
+      ["+" + nested],
+      tree_domain~,
+      budget=128,
+    )
+    assert_eq(c.added, "")
+    assert_eq(c.removed.length(), 18)
+    assert_eq(c.basis.unwrap().map(x => x.length()), [18, 20])
+    let high = Array::make(63, "-" + a)
+    let h = @orderlens.compare(high, ["+" + b], tree_domain~, budget=128)
+    assert_eq(h.added.length(), 18)
+    assert_eq(h.rollback.unwrap().forced, [0])
+  }
+}

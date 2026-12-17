@@ -368,6 +368,85 @@ fn Program::matches(self : Program, active : Array[Int32]) -> UInt64 {
 }
 
 ///|
+// End positions identify distinct patterns, including shared duplicate rows.
+fn Program::owners(self : Program) -> Array[Int32] {
+  let ends = Array::make(self.code.length(), 0)
+  let mut end = 0
+  for i = self.code.length() - 1; i >= 0; i = i - 1 {
+    if self.code[i] is End(_) {
+      end = i
+    }
+    ends[i] = end
+  }
+  ends
+}
+
+///|
+// A reached trailing ** accepts every continuation. If these permanent
+// matches already have a witness (or are empty), and only one other
+// pattern survives, only its positive matches can add a new signature.
+// Explore its NFA positions separately. Failure of one branch can only
+// reproduce the known base mask, never prove that another branch failed.
+fn Program::branches(
+  self : Program,
+  active : Array[Int32],
+  ends : Array[Int32],
+  known : Map[UInt64, Int32],
+) -> Array[Array[Int32]] {
+  let fixed = []
+  let mut base = 0UL
+  let mut lo = -1
+  let mut hi = -1
+  let mut i = 0
+  while i < active.length() {
+    let start = i
+    let end = ends[active[i]]
+    while i < active.length() && ends[active[i]] == end {
+      i += 1
+    }
+    if i - start >= 2 &&
+      active[i - 1] == end &&
+      active[i - 2] == end - 1 &&
+      self.code[end - 1] is Tree &&
+      self.code[end] is End(bits) {
+      fixed.push(end - 1)
+      fixed.push(end)
+      base = base | bits
+    } else {
+      if lo >= 0 {
+        return [active]
+      }
+      lo = start
+      hi = i
+    }
+  }
+  if lo < 0 {
+    return [fixed]
+  }
+  if hi - lo <= 1 || (base != 0UL && !known.contains(base)) {
+    return [active]
+  }
+  let branches = []
+  for j in lo..<hi {
+    let pos = active[j]
+    let branch = []
+    for k in fixed {
+      if k < pos {
+        branch.push(k)
+      }
+    }
+    branch.push(pos)
+    for k in fixed {
+      if k > pos {
+        branch.push(k)
+      }
+    }
+    branches.push(branch)
+  }
+  branches
+}
+
+///|
 fn before_bits(split : Int32) -> UInt64 {
   if split == 64 {
     0UL.lnot()
@@ -496,6 +575,137 @@ fn Program::length_step(
 }
 
 ///|
+// Two unanchored fixed-width fragments have at most three nonempty
+// signatures. Use the same surrounding wildcard on both patterns, so
+// extracting a matching fragment preserves the domain of both rules.
+fn Program::fragment_paths(self : Program) -> Array[Array[Char]]? {
+  if !self.opposed || self.starts.length() != 2 {
+    return None
+  }
+  let tree = self.code[self.starts[0]] is Tree
+  fn edge(t : Token) -> Bool {
+    if tree {
+      t is Tree
+    } else {
+      t is Star
+    }
+  }
+  let patterns : Array[Array[Token]] = []
+  let used = Array::make(128, false)
+  for start in self.starts {
+    if !edge(self.code[start]) {
+      return None
+    }
+    let part = []
+    let mut i = start + 1
+    while !edge(self.code[i]) {
+      match self.code[i] {
+        One => ()
+        Literal(c) => {
+          if c == '/' {
+            return None
+          }
+          used[c.to_int()] = true
+        }
+        _ => return None
+      }
+      part.push(self.code[i])
+      i += 1
+    }
+    if part.length() < 3 || !(self.code[i + 1] is End(_)) {
+      return None
+    }
+    patterns.push(part)
+  }
+  // Filling every ? with a fresh character defeats every avoidable
+  // occurrence of the other fragment simultaneously. If it still matches,
+  // those literal positions are forced and no exclusive witness exists.
+  let mut fresh = '/'
+  for c in alphabet {
+    if !used[c.to_int()] {
+      fresh = c
+      break
+    }
+  }
+  if fresh == '/' {
+    return None
+  }
+  fn fill(part : Array[Token]) -> Array[Char] {
+    part.map(t => if t is Literal(c) { c } else { fresh })
+  }
+  let a = patterns[0]
+  let b = patterns[1]
+  let paths = if a.length() <= b.length() {
+    [fill(a), fill(b)]
+  } else {
+    [fill(b), fill(a)]
+  }
+  // A shortest joint witness spans two touching or overlapping occurrences.
+  // Try both orders, including containment. No slash or dot-only segment
+  // is required: each fragment already has at least three characters.
+  let mut best = fill(a) + fill(b)
+  for (left, right) in [(a, b), (b, a)] {
+    for offset in 0..<left.length() {
+      if offset + right.length() >= best.length() {
+        break
+      }
+      let candidate = fill(left)
+      let mut fits = true
+      for j, t in right {
+        let k = offset + j
+        if k >= left.length() {
+          candidate.push(if t is Literal(c) { c } else { fresh })
+        } else if t is Literal(c) {
+          if left[k] is Literal(d) && d != c {
+            fits = false
+            break
+          }
+          candidate[k] = c
+        }
+      }
+      if fits && candidate.length() < best.length() {
+        best = candidate
+      }
+    }
+  }
+  paths.push(best)
+  Some(paths)
+}
+
+///|
+// Replay through the ordinary automaton so duplicate rows, opposite
+// actions and the high bit all use the original terminal masks.
+fn Program::seed_fragments(
+  self : Program,
+  nodes : Array[Node],
+  budget : Int32,
+) -> Bool {
+  guard self.fragment_paths() is Some(paths) else { return false }
+  let mut cost = 1
+  for path in paths {
+    cost += path.length()
+  }
+  if cost > budget {
+    return false
+  }
+  for path in paths {
+    let mut parent = 0
+    let mut active = self.initial()
+    for i, c in path {
+      active = self.step(active, c)
+      let state : State = if i + 1 == path.length() {
+        { active, segment: Name, }
+      } else {
+        { active: [], segment: Start, }
+      }
+      nodes.push({ state, parent, via: c, depth: i + 1, })
+      parent = nodes.length() - 1
+    }
+  }
+  true
+}
+
+///|
 /// Compare ordered filters on nonempty relative paths without empty segments.
 /// With tree_domain, restrict every proof to single files accepted by
 /// audit_tree (no . or .. segment, at most 4096 ASCII characters).
@@ -545,11 +755,13 @@ pub fn compare(
   }
   guard compile(before + after, tree_domain) is Some(p) else { return blank }
   let (bound, tail) = p.length_plan().unwrap_or((0, []))
+  let ends = if bound == 0 && p.opposed { p.owners() } else { [] }
   let mut length = 0
   let mut level = -1
   let start = if bound == 0 { p.initial() } else { [] }
   let root = { active: start, segment: Start, }
   let nodes : Array[Node] = [{ state: root, parent: -1, via: '/', depth: 0, }]
+  let seeded = bound == 0 && p.seed_fragments(nodes, budget)
   let visited : Map[State, Bool] = Map([])
   visited[root] = true
   let reached = Array::make(count, "")
@@ -658,7 +870,8 @@ pub fn compare(
     // The queue still contains a BFS prefix, including any earlier witnesses.
     // BFS first visits a state at minimum depth. Any later visit has
     // no more room for suffixes, so depth need not enter the state key.
-    if truncated ||
+    if seeded ||
+      truncated ||
       (bound > 0 && level == length) ||
       (tree_domain && nodes[head].depth == MAX_PATH) {
       head += 1
@@ -697,20 +910,30 @@ pub fn compare(
       if next.is_empty() {
         continue
       }
-      let key = { active: next, segment, }
-      if !visited.contains(key) {
-        stored += next.length()
-        if stored > 1500000 || nodes.length() >= budget {
-          truncated = true
-          break
+      let branches = if ends.is_empty() || next.length() < 2 {
+        [next]
+      } else {
+        p.branches(next, ends, signatures)
+      }
+      for active in branches {
+        let key = { active, segment, }
+        if !visited.contains(key) {
+          stored += active.length()
+          if stored > 1500000 || nodes.length() >= budget {
+            truncated = true
+            break
+          }
+          visited[key] = true
+          nodes.push({
+            state: key,
+            parent: head,
+            via: c,
+            depth: nodes[head].depth + 1,
+          })
         }
-        visited[key] = true
-        nodes.push({
-          state: key,
-          parent: head,
-          via: c,
-          depth: nodes[head].depth + 1,
-        })
+      }
+      if truncated {
+        break
       }
     }
     head += 1

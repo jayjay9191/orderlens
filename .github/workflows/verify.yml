@@ -92,9 +92,13 @@ jobs:
           setText('files','a'.repeat(17)+'\n'+'a'.repeat(18))
           if (!summary().includes('新增 2 项') || summary().includes('未列入')) throw Error('complete group count')
           if (document.querySelector('#directions tbody tr td:last-child')?.textContent !== '2') throw Error('group missing inventory hits')
-          // Two variable spans in one pattern still reach the general search cap.
+          // Exercise NFA splitting, fragment overlap, then general fallback.
           setText('b',suffix+'a**')
           setText('files','a'.repeat(18))
+          if (document.getElementById('path').textContent !== 'a'.repeat(18) || document.getElementById('save').disabled) throw Error('multi-star proof missing')
+          setText('b',suffix+'a**\n+**c'+'?'.repeat(16)+'d**')
+          if (!document.getElementById('basis') || document.getElementById('save').disabled) throw Error('overlap proof missing')
+          setText('b',suffix+'a**\n+**c'+'?'.repeat(16)+'d**\n+**e'+'?'.repeat(16)+'f**')
           if (document.getElementById('title').textContent !== '清单已证实差异') throw Error('inventory fallback missing')
           if (summary().includes('未列入')) throw Error('fallback path counted as missing')
           setText('files','a'.repeat(18)+'\n'+'a'.repeat(19))
