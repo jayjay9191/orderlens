@@ -137,7 +137,7 @@ fn prefer_suffix(code : Array[Token], starts : Array[Int32]) -> Bool {
 fn compile(
   rules : Array[String],
   tree : Bool,
-  search~ : Bool = false,
+  allow_reverse~ : Bool = true,
 ) -> Program? {
   let code : Array[Token] = []
   let starts = []
@@ -193,7 +193,7 @@ fn compile(
     ends[pattern] = code.length()
     code.push(End(bit))
   }
-  let reversed = search && prefer_suffix(code, starts)
+  let reversed = allow_reverse && prefer_suffix(code, starts)
   if reversed {
     // The grammar (including single dot and dot-dot exclusions) is
     // invariant under reversal. Leave every terminal bit mask in place.
@@ -446,9 +446,7 @@ pub fn compare(
     reduction_budget > 4000000 {
     return blank
   }
-  guard compile(before + after, tree_domain, search=true) is Some(p) else {
-    return blank
-  }
+  guard compile(before + after, tree_domain) is Some(p) else { return blank }
   let start = p.initial()
   let root = { active: start, segment: Start, }
   let nodes : Array[Node] = [{ state: root, parent: -1, via: '/', depth: 0, }]

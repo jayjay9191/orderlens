@@ -224,6 +224,18 @@ test "prefix cache survives backtracking, dead branches, duplicates and strict v
 }
 
 ///|
+test "reverse inventory preserves row order and rejects invalid shared suffixes" {
+  let rules = ["-private/**", "+**b??.zip"]
+  let paths = ["private/b12.zip", "b12.zip", "x/b12.zip", "b12.zip", "a12.zip"]
+  let m = @orderlens.audit([], rules, paths).unwrap()
+  assert_eq(m.added, ["b12.zip", "x/b12.zip", "b12.zip"])
+  assert_eq(m.deletion_counts_after, [1, 3])
+  for bad in ["?a12.zip", "🐈a12.zip", "a//a12.zip"] {
+    assert_true(@orderlens.audit([], rules, paths + [bad]) is None)
+  }
+}
+
+///|
 test "minimum cover must rematch aa to cover the default and both old rules" {
   let r = @orderlens.compare(["+a?", "+ba"], ["-?a"])
   assert_eq(r.changes.length(), 3)

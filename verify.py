@@ -122,6 +122,25 @@ assert json.loads(test.stdout)==dict(added=[],removed=files,unchanged=0,
     deletion_counts_before=[16000 if i==17 else 0 for i in range(30)],deletion_counts_after=[])
 print("PASS shared prefixes, 16000 files and 30 filters")
 
+# Independent suffix oracle. The same names under a different directory
+# should still complete when an unrelated rule makes reversal expensive.
+names_rng = random.Random(1217)
+names = ["".join(names_rng.choices("ab", k=52)) + ".zip" for _ in range(8500)]
+assert len(set(names)) == len(names)
+for directory in ("src/", "other/"):
+    files = [directory + name for name in names]
+    rules = ["+src/**b" + "?" * 20 + ".zip"]
+    if directory == "other/":
+        rules.append("+" + "?" * 19 + "b**")
+    wanted = [f for f in files if f.startswith("src/") and f[-25] == "b"]
+    job = subprocess.run(["node", "cli.cjs", "--check-tree"], text=True, capture_output=True,
+                         input=json.dumps(dict(before=[], after=rules, paths=files)))
+    report = json.loads(job.stdout)
+    assert job.returncode == int(bool(wanted)) and report["added"] == wanted
+    assert report["unchanged"] == len(files) - len(wanted) and not report["removed"]
+    assert report["deletion_counts_after"] == [len(wanted)] + [0] * (len(rules) - 1)
+print("PASS 8500 shared suffixes and 8500 prefix rejections")
+
 for paths in [["a","a//b"],["/root"],["file name"],["a/"],["ok","x"*4097]]:
     job = subprocess.run(["node","cli.cjs","--manifest"],text=True, capture_output=True,
                          input=json.dumps(dict(before=[],after=[],paths=paths)))

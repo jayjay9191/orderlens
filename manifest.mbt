@@ -41,6 +41,26 @@ fn audit_entries(
   guard compile(before + after, tree) is Some(p) else {
     return Err({ error: "invalid", row: -1, other: -1, })
   }
+  // A wide suffix can favor reversal for a global search while real
+  // files share a rejecting prefix. Retry once in the original order
+  // only after a reverse budget failure, never after a validation error.
+  let result = scan_entries(p, before.length(), paths, tree)
+  if p.reversed && result is Err({ error: "limit", .. }) {
+    guard compile(before + after, tree, allow_reverse=false) is Some(forward) else {
+      return Err({ error: "invalid", row: -1, other: -1, })
+    }
+    return scan_entries(forward, before.length(), paths, tree)
+  }
+  result
+}
+
+///|
+fn scan_entries(
+  p : Program,
+  split : Int32,
+  paths : Array[String],
+  tree : Bool,
+) -> Result[Manifest, TreeProblem] {
   let valid = Array::make(128, false)
   for c in alphabet {
     valid[c.to_int()] = true
@@ -63,7 +83,7 @@ fn audit_entries(
       }
     }
   }
-  let left = before_bits(before.length())
+  let left = before_bits(split)
   let start = p.initial()
   // Lazy DFA. Intern immutable position vectors and cache only traversed edges.
   let ids : Map[Array[Int32], Int32] = Map([])
@@ -73,16 +93,20 @@ fn audit_entries(
   let edges : Map[Int32, Int32] = Map([])
   let mut stored = start.length()
   let decisions : Map[Int32, (Int32, Int32, Int32, Int32)] = Map([])
-  let deletion_counts_before = Array::make(before.length(), 0)
-  let deletion_counts_after = Array::make(after.length(), 0)
+  let deletion_counts_before = Array::make(split, 0)
+  let deletion_counts_after = Array::make(p.actions.length() - split, 0)
   let added = []
   let removed = []
   let mut unchanged = 0
-  let changed_counts = Array::makei(before.length() + 1, _ => {
-    Array::make(after.length() + 1, 0)
+  let changed_counts = Array::makei(split + 1, _ => {
+    Array::make(p.actions.length() - split + 1, 0)
   })
-  // The last validated path is ASCII. Reuse its DFA state at each shared
-  // prefix without sorting, so duplicates and input order are preserved.
+  // In reverse mode a shared traversal prefix is a common path suffix.
+  // Index the original strings so invalid UTF-16 cannot change during
+  // reversal. Preserve original paths and row order in the report.
+  fn unit(path : String, i : Int32) -> Int32 {
+    path[if p.reversed { path.length() - 1 - i } else { i }].to_int()
+  }
   let prefix_states = Array::make(MAX_PATH + 1, 0)
   let mut previous = ""
   let mut work = 0
@@ -105,12 +129,12 @@ fn audit_entries(
     let mut shared = 0
     while shared < previous.length() &&
           shared < path.length() &&
-          previous[shared] == path[shared] {
+          unit(previous, shared) == unit(path, shared) {
       shared += 1
     }
     let mut state = prefix_states[shared]
     for i in shared..<path.length() {
-      let ascii = path[i].to_int()
+      let ascii = unit(path, i)
       if ascii >= valid.length() || !valid[ascii] {
         return Err({ error: "path", row, other: -1, })
       }
@@ -133,7 +157,7 @@ fn audit_entries(
       if work > 20000000 || edges.length() >= 200000 {
         return Err({ error: "limit", row, other: -1, })
       }
-      let next = p.step(states[state], path[i].to_char().unwrap())
+      let next = p.step(states[state], ascii.to_char().unwrap())
       if ids.get(next) is Some(id) {
         state = id
       } else {
@@ -164,12 +188,12 @@ fn audit_entries(
       deletion_counts_before[a] += 1
     }
     if b >= 0 && right != p.includes(alt_b) {
-      deletion_counts_after[b - before.length()] += 1
+      deletion_counts_after[b - split] += 1
     }
     if left == right {
       unchanged += 1
     } else {
-      changed_counts[a + 1][after_index(b, before.length()) + 1] += 1
+      changed_counts[a + 1][after_index(b, split) + 1] += 1
       if left {
         removed.push(path)
       } else {
