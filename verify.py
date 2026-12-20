@@ -586,3 +586,25 @@ for star in ("*", "**"):
                             for path in result["basis"]}
                 assert measured==expected, (star,count,opts)
 print("PASS 32 floating and anchored multi-fragment bases and shortest lengths vs independent regex masks")
+
+# Only one pinned row can match. Each may coexist with either or both
+# floating fragments, and either floating fragment can appear alone.
+for star in ("*", "**"):
+    for count in (11, 16, 24):
+        group = [("+" if i%2 == 0 else "-") + ("" if i<count-2 else star)
+                 + chr(97+i) + "?"*16 + "z" + star for i in range(count)]
+        for rules in (group, [v[0]+v[:0:-1] for v in group]):
+            predicates = [compile_rule(v) for v in rules]
+            job = subprocess.run(["node", "cli.cjs", "--tree-domain"], text=True,
+                                 input=json.dumps(dict(before=rules, after=rules[::-1])),
+                                 capture_output=True, check=True)
+            result = json.loads(job.stdout)
+            assert result["status"] == "different"
+            expected = {mask: 17+bin(mask).count("1")
+                        for pinned in [0]+[1<<i for i in range(count-2)]
+                        for floating in range(4)
+                        for mask in [pinned | (floating << (count-2))] if mask}
+            measured = {sum(1<<i for i,f in enumerate(predicates) if f(path)):len(path)
+                        for path in result["basis"]}
+            assert measured == expected and len(result["basis"]) == len(expected)
+print("PASS 12 mutually exclusive prefix/suffix bases up to 24 rows")

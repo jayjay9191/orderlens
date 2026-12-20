@@ -578,7 +578,7 @@ fn Program::length_step(
 // Fixed-width fragments with matching wildcard kinds. A missing leading
 // or trailing wildcard pins that occurrence to the corresponding endpoint.
 fn Program::fragment_paths(self : Program) -> (Array[Array[Char]], Bool)? {
-  if !self.opposed || self.starts.length() < 2 || self.starts.length() > 10 {
+  if !self.opposed || self.starts.length() < 2 || self.starts.length() > 24 {
     return None
   }
   let mut first_edge = self.starts[0]
@@ -748,9 +748,41 @@ fn group_paths(
       }
     }
   }
+  // Construct only subsets whose pinned rows can coexist. Two prefixes
+  // share a start; two suffixes share an end even at unequal widths.
+  let masks = [0]
+  for i, left in patterns {
+    let mut conflicts = 0
+    for j in 0..<i {
+      if fragments[i].1 && fragments[j].1 {
+        conflicts = conflicts | (incompatible[i] & (1 << j))
+      } else if fragments[i].2 && fragments[j].2 {
+        let right = patterns[j]
+        let offset = right.length() - left.length()
+        for k, t in left {
+          if t is Literal(c) && right[offset + k] is Literal(d) && c != d {
+            conflicts = conflicts | (1 << j)
+            break
+          }
+        }
+      }
+    }
+    let count = masks.length()
+    for j in 0..<count {
+      if (masks[j] & conflicts) == 0 {
+        if masks.length() >= 4096 {
+          return None
+        }
+        masks.push(masks[j] | (1 << i))
+      }
+    }
+  }
   let paths = []
   let mut work = 0
-  for mask in 1..<(1 << n) {
+  for mask in masks {
+    if mask == 0 {
+      continue
+    }
     let mut closure = mask
     for i in 0..<n {
       if (mask & (1 << i)) != 0 {
