@@ -608,3 +608,21 @@ for star in ("*", "**"):
                         for path in result["basis"]}
             assert measured == expected and len(result["basis"]) == len(expected)
 print("PASS 12 mutually exclusive prefix/suffix bases up to 24 rows")
+
+# A longer row forces every shorter one. Each nonempty feasible mask
+# is a prefix, witnessed minimally by a + 12 fillers + b + i fillers.
+for count in (13, 16, 20, 24):
+    for star in ("*", "**"):
+        chain = ["+" + star + "a" + "?"*12 + "b" + "?"*i + star for i in range(count)]
+        patterns_rx = [compile_rule(row) for row in chain]
+        for left in (chain, chain[::-1], chain[::2]+chain[1::2]):
+            pair = dict(before=left, after=left[::-1])
+            out = subprocess.run(["node", "cli.cjs", "--tree-domain"], check=True,
+                                 input=json.dumps(pair)+"\n", capture_output=True, text=True)
+            result = json.loads(out.stdout)
+            assert result["status"] == "equivalent"
+            got = {tuple(i for i, rx in enumerate(patterns_rx) if rx(path)): len(path)
+                   for path in result["basis"]}
+            assert len(result["basis"]) == count
+            assert got == {tuple(range(i+1)): 14+i for i in range(count)}
+print("PASS 24 nested wildcard chains in three rule orders")

@@ -750,10 +750,14 @@ fn group_paths(
   }
   // Construct only subsets whose pinned rows can coexist. Two prefixes
   // share a start; two suffixes share an end even at unequal widths.
-  let masks = [0]
+  let mut masks = [0]
   for i, left in patterns {
     let mut conflicts = 0
+    let mut required_by = 0
     for j in 0..<i {
+      if (implies[j] & (1 << i)) != 0 {
+        required_by = required_by | (1 << j)
+      }
       if fragments[i].1 && fragments[j].1 {
         conflicts = conflicts | (incompatible[i] & (1 << j))
       } else if fragments[i].2 && fragments[j].2 {
@@ -767,29 +771,32 @@ fn group_paths(
         }
       }
     }
-    let count = masks.length()
-    for j in 0..<count {
-      if (masks[j] & conflicts) == 0 {
-        if masks.length() >= 4096 {
-          return None
-        }
-        masks.push(masks[j] | (1 << i))
+    // Close implications on the decided prefix in both directions.
+    // Future bits cannot repair a contradiction between decided rows.
+    let next = []
+    let bit = 1 << i
+    let needs = implies[i] & (bit - 1)
+    for mask in masks {
+      if (mask & required_by) == 0 {
+        next.push(mask)
       }
     }
+    // Visit the zero-bit half first, preserving the original numeric
+    // mask order for deterministic ties between shortest witnesses.
+    for mask in masks {
+      if (mask & conflicts) == 0 && (mask & needs) == needs {
+        next.push(mask | bit)
+      }
+      if next.length() > 4096 {
+        return None
+      }
+    }
+    masks = next
   }
   let paths = []
   let mut work = 0
   for mask in masks {
     if mask == 0 {
-      continue
-    }
-    let mut closure = mask
-    for i in 0..<n {
-      if (mask & (1 << i)) != 0 {
-        closure = closure | implies[i]
-      }
-    }
-    if closure != mask {
       continue
     }
     let mut clique = 0
