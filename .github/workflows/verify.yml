@@ -138,6 +138,13 @@ jobs:
           if (shortest() !== '纳入结果一致') throw Error('unreachable segment exhausted the search')
           setText('b','+a/..?/file')
           if (shortest() !== 'a/..a/file') throw Error('valid dot prefix lost')
+          const compareIgnore = () => document.getElementById('gitCheck').click()
+          compareIgnore()
+          const output = () => document.getElementById('gitOutput').textContent
+          if (!output().includes('+ build/keep.txt')) throw Error('parent directory exception')
+          setText('gitNew','[ab].txt')
+          compareIgnore()
+          if (!output().includes('新规则第 1 行') || output().includes('keep.txt')) throw Error('unsupported ignore pattern')
           document.body.setAttribute('data-verified','yes')
           </script>
           HTML
@@ -147,3 +154,27 @@ jobs:
         with:
           name: orderlens-offline
           path: demo.html
+
+      - name: Stage the tested offline page
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'jayjay9191/orderlens'
+        run: mkdir site && cp demo.html site/index.html
+      - uses: actions/upload-pages-artifact@v3
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'jayjay9191/orderlens'
+        with:
+          path: site
+  pages:
+    needs: regression
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'jayjay9191/orderlens'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment

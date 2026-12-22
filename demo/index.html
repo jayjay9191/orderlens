@@ -3,6 +3,20 @@
 textarea{resize:vertical;display:block;width:100%;padding:12px 16px;margin-top:12px;min-height:125px;border-radius:8px;background:#f6f7fa;border:0;font-size:18px;line-height:1.7;letter-spacing:.4px}label{font-weight:700}section strong{color:var(--accent)}#fixtures{border-top:1px solid var(--line);margin-top:15px;padding-top:12px;overflow-wrap:anywhere}.test{display:flex;flex-wrap:wrap;justify-content:space-between;gap:3px 12px;padding:4px 0;font-size:14px}.dead{color:var(--warn)}#result{border-left:5px solid var(--accent)}.grid>*{min-width:0}#plan{margin-top:12px;overflow-wrap:anywhere}#plan article{background:#f4f4fc;padding:14px;border-radius:10px;margin-bottom:6px}#plan summary{cursor:pointer;color:var(--accent);font-weight:600}#plan textarea{font-weight:400;min-height:74px;font-size:15px}#plan small{display:block;margin:6px 0}#directions{overflow-wrap:anywhere}#directions .line{margin-top:16px}#directions button{font-size:13px;padding:6px 10px}#directions .audit{margin-top:12px;border-radius:8px;padding:10px 14px;background:#f4f4fc;font-size:14px}#directions table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:14px;margin-top:16px;text-align:left}#directions th,#directions td{padding:8px 4px;border-bottom:1px solid var(--line)}#directions th{font-weight:500;color:var(--muted)}#directions th:nth-child(2){width:38%}#directions th:last-child,#directions td:last-child{text-align:right}#directions td:first-child{color:var(--accent);font-weight:600}#directions td.dead{color:var(--warn)}@media(max-width:640px){#directions table{font-size:13px}#directions th:nth-child(2){width:31%}}#rollback button{margin:8px 0 4px}#rollback strong{display:block;margin-bottom:4px}#rollback{line-height:1.7}</style>
 <main><header><b>OrderLens</b><small>MOONBIT　/　PATH RULES　　v0.14.0</small></header>
 <h1>改了规则，哪些文件会受影响？</h1><p>按顺序匹配，首条生效。+ 纳入，- 排除，默认排除。用半角符号，每行一条。</p>
+<section style="margin-bottom:16px"><details id="gitPanel"><summary style="cursor:pointer"><strong>.gitignore 实验室</strong> · 为什么例外规则没有生效？</summary>
+<p>用仓库根目录的一份规则核对未跟踪文件。最后命中生效，父目录被忽略时子文件无法单独恢复。只比较下方清单，不能证明所有路径等价。</p>
+<div class="grid">
+<label for="gitOld">原规则<textarea id="gitOld" spellcheck="false">build/
+!build/keep.txt</textarea></label>
+<label for="gitNew">新规则<textarea id="gitNew" spellcheck="false">build/*
+!build/keep.txt</textarea></label></div>
+<label for="gitFiles">待检查文件 · 每行一条相对路径</label>
+<textarea id="gitFiles" spellcheck="false">build/keep.txt
+build/cache.bin
+src/app.mbt</textarea>
+<div class="line"><button class="solid" id="gitCheck">核对 Git 清单</button><small>区分大小写 · 不支持字符组、反斜杠转义或嵌套规则文件</small></div>
+<div id="gitOutput" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere;margin-top:10px"></div>
+</details></section>
 <nav><button>打包目录误入</button><button>两条规则联合覆盖</button><button>跨层匹配</button><button>目录迁移</button><button>能删哪一条？</button><button>批量精简</button><button>发布清单审查</button><button>最少回归样例</button><button>全局精简</button><button>最少删行修复</button><button>隐藏文件与点段</button><button>长文件名规则</button></nav>
 <div class="line"><label><input id="strict" type="checkbox" checked> 发布文件模式</label><small id="domain"></small></div>
 <div class="grid"><section><label for="a">原规则</label><textarea id="a" name="a" spellcheck="false"></textarea></section><section><label for="b">新规则</label><textarea id="b" name="b" spellcheck="false"></textarea></section></div>
@@ -21,6 +35,21 @@ README.md</textarea>
 <script>const $ = id => document.getElementById(id);
 const api = (()=>{const exports={}; /* CORE */
 return exports})();
+const gitLines=id=>$(id).value.split(/\r?\n/)
+for(const id of ['gitOld','gitNew','gitFiles']) $(id).oninput=()=>{$('gitOutput').textContent=''}
+$('gitCheck').onclick=()=>{
+  const req={before:gitLines('gitOld'),after:gitLines('gitNew'),paths:gitLines('gitFiles').filter(Boolean)}
+  const report=JSON.parse(api.gitignore(JSON.stringify(req)))
+  const out=$('gitOutput')
+  if(report.error){
+    const label={before:'原规则',after:'新规则'}[report.error]
+    out.textContent=label?label+'第 '+(report.row+1)+' 行超出支持范围，请检查语法或展开数量。':
+      '清单无法核对 · '+report.error+(report.row>=0?'（第 '+(report.row+1)+' 项）':'')
+    return
+  }
+  out.textContent=['新增可见 '+report.added.length+' 项 · 新增忽略 '+report.removed.length+' 项 · 不变 '+report.unchanged+' 项',
+    ...report.added.map(x=>'+ '+x),...report.removed.map(x=>'- '+x)].join('\n')
+}
 function mark(i){document.querySelectorAll('nav button').forEach((b,j)=>b.setAttribute('aria-pressed',j===i))}
 function download(data, name){const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500)}
 const presets=[['-build/**\n+**','+**\n-build/**'],['+a\n-a?*\n+a*','+a'],['+src/*.mbt','+src/**.mbt'],['+src/**','+lib/**'],['+src/**\n+src/**\n+docs/**','+src/**\n+docs/**'],['-build/**\n-build/**\n+src/**\n+src/**\n+**','-build/**\n+**'],['-build/**\n-tmp/**\n+docs/**\n+src/**','+build/**\n+tmp/**\n+lib/**\n+src/**'],['+assets/**\n+fonts/**\n+icons/**','-**/?*.svg\n-**/?*.png\n+assets/**\n+fonts/**\n+icons/**']]
@@ -54,7 +83,7 @@ function check(){
   $('title').textContent=({different:'最短反例',different_partial:'已找到反例 · 搜索未完成',equivalent:'完整搜索',invalid:'无法比较',limit:'未得出结论'})[r.status]
   $('path').textContent=r.witness||({equivalent:'纳入结果一致',invalid:'请检查规则格式与长度',limit:'已达到搜索上限'})[r.status]
   const text=(i,yes)=>(i<0?'默认':'第 '+(i+1)+' 条')+(yes?'纳入':'排除')
-  $('info').textContent=r.witness?'原规则 · '+text(r.before,r.before_included)+'　→　新规则 · '+text(r.after,r.after_included):full?'在当前路径语法范围内，两组规则接受相同的路径。':'最多合计 64 条，每条模式 1–128 个字符。请检查空行、连续三个星号和非 ASCII 字符。'
+  $('info').textContent=r.witness?'原规则 · '+text(r.before,r.before_included)+'　→　新规则 · '+text(r.after,r.after_included):full?'在当前路径语法范围内，两组规则接受相同的路径。':'最多合计 256 条，每条模式 1–128 个字符。请检查空行、连续三个星号和非 ASCII 字符。'
   $('fixtures').hidden=$('note').hidden=!full
   if($('manifest').open)input.paths=read('files')
   const audit=!input.paths?undefined:input.paths.length?JSON.parse((strict?api.tree:api.manifest)(JSON.stringify(input))):null

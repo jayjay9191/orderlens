@@ -48,7 +48,7 @@ test "invalid pattern syntax and bounds" {
   for rule in ["+", "bad", "-***", "+[x]", "+馃悎"] {
     assert_eq(@orderlens.compare([rule], []).status, "invalid")
   }
-  assert_eq(@orderlens.compare(Array::make(65, "+a"), []).status, "invalid")
+  assert_eq(@orderlens.compare(Array::make(257, "+a"), []).status, "invalid")
   assert_eq(@orderlens.compare([], [], budget=0).status, "invalid")
 }
 
@@ -852,4 +852,72 @@ test "a shared fragment must sometimes move off an endpoint" {
       }
     }
   }
+}
+
+///|
+test "each terminal word and every side split preserves the winning row" {
+  for
+    split in [0, 1, 63, 64, 65, 80, 127, 128, 129, 140, 191, 192, 193, 255, 256] {
+    let left = Array::make(split, "-z")
+    let right = Array::make(256 - split, "-z")
+    if split > 0 {
+      left[split - 1] = "+a"
+    }
+    if split < 256 {
+      right[255 - split] = "+b"
+    }
+    let r = @orderlens.compare(left, right)
+    assert_eq(r.status, "different")
+    assert_true(r.optimal_before && r.optimal_after)
+    guard @orderlens.audit_tree(left, right, ["a", "b", "z"]) is Ok(m) else {
+      fail("audit failed")
+    }
+    if split > 0 {
+      assert_eq(r.removed, "a")
+      assert_eq(r.keep_before[split - 1], "a")
+      assert_eq(m.removed, ["a"])
+      assert_eq(m.deletion_counts_before[split - 1], 1)
+    }
+    if split < 256 {
+      assert_eq(r.added, "b")
+      assert_eq(r.keep_after[255 - split], "b")
+      assert_eq(m.added, ["b"])
+      assert_eq(m.deletion_counts_after[255 - split], 1)
+      guard r.rollback is Some(plan) else { fail("missing rollback") }
+      assert_eq(plan.forced, [255 - split])
+    }
+  }
+  assert_true(
+    @orderlens.audit_tree(Array::make(256, "+a"), ["+b"], ["a"]) is Err(_),
+  )
+}
+
+///|
+test "Git checks the directory before testing a negated child" {
+  let before = ["build/", "!build/keep.txt"]
+  let after = ["build/*", "!build/keep.txt"]
+  guard @orderlens.audit_gitignore(before, after, [
+      "build/keep.txt", "build/a", "src/f",
+    ])
+    is Ok(r) else {
+    fail("ignore")
+  }
+  assert_eq(r.added, ["build/keep.txt"])
+  assert_eq(r.unchanged, 2)
+  assert_true(@orderlens.audit_gitignore([], ["[ab]"], ["a"]) is Err(_))
+  assert_true(@orderlens.audit_gitignore([], [], ["a", "a/f"]) is Err(_))
+}
+
+///|
+test "all four high bits participate in minimization and rollback" {
+  let rows = Array::make(256, "-z")
+  for i in [63, 64, 127, 128, 191, 192, 255] {
+    rows[i] = "+x" + i.to_string()
+  }
+  let diff = @orderlens.compare([], rows)
+  assert_eq(diff.status, "different")
+  assert_true(diff.optimal_after)
+  guard diff.rollback is Some(plan) else { fail("rollback") }
+  assert_eq(plan.forced, [63, 64, 127, 128, 191, 192, 255])
+  assert_eq(diff.keep_after.filter(v => v != "").length(), 7)
 }

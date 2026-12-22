@@ -5,11 +5,12 @@ const strict = flags.includes('--tree-domain')
 if (strict) flags.splice(flags.indexOf('--tree-domain'), 1)
 const flag = flags[0]
 const tree = flag === '--check-tree'
-const inventory = tree || flag === '--manifest' || flag === '--check-manifest'
+const ignore = flag === '--gitignore'
+const inventory = ignore || tree || flag === '--manifest' || flag === '--check-manifest'
 if (flags.length > 1 || strict && inventory || flags.length && !inventory && !['--check','--no-expand'].includes(flag)) {
-  console.error("usage: node cli.cjs [--tree-domain] [--check|--no-expand] or node cli.cjs --manifest|--check-manifest|--check-tree"); process.exit(2)
+  console.error("usage: node cli.cjs [--tree-domain] [--check|--no-expand] or node cli.cjs --manifest|--check-manifest|--check-tree|--gitignore"); process.exit(2)
 }
-const analyze = tree ? api.tree : inventory ? api.manifest : strict ? api.compare_tree : api.run
+const analyze = ignore ? api.gitignore : tree ? api.tree : inventory ? api.manifest : strict ? api.compare_tree : api.run
 let seen = false, firstLine = true
 function checkLine(line) {
   if (firstLine) line = line.replace(/^\uFEFF/, '')

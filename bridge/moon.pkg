@@ -6,7 +6,7 @@ import {
 options(
   link: {
     "js": {
-      "exports": [ "run", "compare_tree", "manifest", "tree" ],
+      "exports": [ "run", "compare_tree", "manifest", "tree", "gitignore" ],
       "format": "cjs",
     },
   },

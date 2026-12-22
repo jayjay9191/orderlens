@@ -6,7 +6,7 @@ priv enum Token {
   One
   Star
   Tree
-  End(UInt64)
+  End(RuleMask)
 }
 
 ///|
@@ -156,7 +156,7 @@ fn compile(
     // Share the pattern, never the decision. An accepting position votes
     // for every original row on both sides, including opposite actions.
     let pattern = rule[1:].to_owned()
-    let bit = 1UL << id
+    let bit = rule_bit(id)
     if ends.get(pattern) is Some(k) && code[k] is End(mask) {
       code[k] = End(mask | bit)
       continue
@@ -357,8 +357,8 @@ fn Program::trace(self : Program, nodes : Array[Node], index : Int32) -> String 
 }
 
 ///|
-fn Program::matches(self : Program, active : Array[Int32]) -> UInt64 {
-  let mut mask = 0UL
+fn Program::matches(self : Program, active : Array[Int32]) -> RuleMask {
+  let mut mask = empty_mask
   for pos in active {
     if self.code[pos] is End(bits) {
       mask = mask | bits
@@ -391,10 +391,10 @@ fn Program::branches(
   self : Program,
   active : Array[Int32],
   ends : Array[Int32],
-  known : Map[UInt64, Int32],
+  known : Map[RuleMask, Int32],
 ) -> Array[Array[Int32]] {
   let fixed = []
-  let mut base = 0UL
+  let mut base = empty_mask
   let mut lo = -1
   let mut hi = -1
   let mut i = 0
@@ -423,7 +423,7 @@ fn Program::branches(
   if lo < 0 {
     return [fixed]
   }
-  if hi - lo <= 1 || (base != 0UL && !known.contains(base)) {
+  if hi - lo <= 1 || (base != empty_mask && !known.contains(base)) {
     return [active]
   }
   let branches = []
@@ -447,25 +447,16 @@ fn Program::branches(
 }
 
 ///|
-fn before_bits(split : Int32) -> UInt64 {
-  if split == 64 {
-    0UL.lnot()
-  } else {
-    (1UL << split) - 1UL
-  }
-}
-
-///|
-fn first_two(bits : UInt64) -> (Int32, Int32) {
-  if bits == 0UL {
+fn first_two(bits : RuleMask) -> (Int32, Int32) {
+  if bits == empty_mask {
     return (-1, -1)
   }
-  let rest = bits & (bits - 1UL)
-  (bits.ctz(), if rest == 0UL { -1 } else { rest.ctz() })
+  let rest = bits.drop_first()
+  (bits.ctz(), if rest == empty_mask { -1 } else { rest.ctz() })
 }
 
 ///|
-fn winners(mask : UInt64, left : UInt64) -> (Int32, Int32, Int32, Int32) {
+fn winners(mask : RuleMask, left : RuleMask) -> (Int32, Int32, Int32, Int32) {
   let (a, alt_a) = first_two(mask & left)
   let (b, alt_b) = first_two(mask & left.lnot())
   (a, b, alt_a, alt_b)
@@ -913,7 +904,7 @@ fn Program::seed_fragments(
   // Distinct replay masks for all closed subsets prove exactness: a
   // strict superset would collide with a larger subset. Never keep a
   // partial certificate if replay or its work budget fails.
-  let seen : Map[UInt64, Bool] = Map([])
+  let seen : Map[RuleMask, Bool] = Map([])
   let staged : Array[Node] = []
   let mut replay_work = 0
   for path in paths {
@@ -935,7 +926,7 @@ fn Program::seed_fragments(
     }
     if strict {
       let mask = self.matches(active)
-      if mask == 0UL || seen.contains(mask) {
+      if mask == empty_mask || seen.contains(mask) {
         return false
       }
       seen[mask] = true
@@ -988,7 +979,7 @@ pub fn compare(
   }
   let split = before.length()
   let count = split + after.length()
-  if count > 64 ||
+  if count > RULE_LIMIT ||
     budget < 1 ||
     budget > 50000 ||
     reduction_budget < 0 ||
@@ -1010,8 +1001,8 @@ pub fn compare(
   let deletion = Array::make(count, "")
   let left_bits = before_bits(split)
   let order = []
-  let won : Array[Array[UInt64]] = Array::makei(count, _ => [])
-  let signatures : Map[UInt64, Int32] = Map([])
+  let won : Array[Array[RuleMask]] = Array::makei(count, _ => [])
+  let signatures : Map[RuleMask, Int32] = Map([])
   let blocks = Array::makei(count, _ => Array::make(count, false))
   let mut result = { ..blank, status: "equivalent", }
   // Slot zero represents the default decision on either side.
@@ -1049,19 +1040,23 @@ pub fn compare(
     let state = nodes[head].state
     // For an identical set of matching rows, all winners, fallbacks and
     // deletion outcomes coincide. Only its first BFS path can be shortest.
-    let mask = if state.segment == Name { p.matches(state.active) } else { 0UL }
-    if mask != 0UL && !signatures.contains(mask) {
+    let mask = if state.segment == Name {
+      p.matches(state.active)
+    } else {
+      empty_mask
+    }
+    if mask != empty_mask && !signatures.contains(mask) {
       signatures[mask] = head
       order.push(mask)
       let (a, b, alt_a, alt_b) = winners(mask, left_bits)
       let mut remaining = mask
-      while remaining != 0UL {
+      while remaining != empty_mask {
         let id = remaining.ctz()
         let winner = if id < split { a } else { b }
         if winner != id {
           blocks[id][winner] = true
         }
-        remaining = remaining & (remaining - 1UL)
+        remaining = remaining.drop_first()
       }
       if a >= 0 {
         won[a].push(mask & left_bits)
@@ -1190,14 +1185,14 @@ pub fn compare(
   // A mismatch requires this rule, and no earlier rule matches its witness.
   // Each signature is examined at most once per side.
   let chosen = Array::make(count, false)
-  let mut suffix = 0UL
+  let mut suffix = empty_mask
   for i = count - 1; i >= 0; i = i - 1 {
     for mask in won[i] {
       let rest = mask & suffix
-      let fallback = rest != 0UL && p.actions[rest.ctz()]
+      let fallback = rest != empty_mask && p.actions[rest.ctz()]
       if fallback != p.actions[i] {
         chosen[i] = true
-        suffix = suffix | (1UL << i)
+        suffix = suffix | rule_bit(i)
         break
       }
     }
@@ -1211,10 +1206,10 @@ pub fn compare(
   // Dropping a prefix can expose a shorter witness for a retained rule.
   // Replay the distinct signatures in BFS order with retained rows only.
   let keep = Array::make(count, "")
-  let mut selected = 0UL
+  let mut selected = empty_mask
   for i, kept in chosen {
     if kept {
-      selected = selected | (1UL << i)
+      selected = selected | rule_bit(i)
     }
   }
   for mask in order {

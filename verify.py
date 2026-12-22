@@ -626,3 +626,40 @@ for count in (13, 16, 20, 24):
             assert len(result["basis"]) == count
             assert got == {tuple(range(i+1)): 14+i for i in range(count)}
 print("PASS 24 nested wildcard chains in three rule orders")
+
+# Root ignore rules are checked against Git's untracked-file behavior.
+def verify_ignore():
+    files = [d+name for d in ("","dist/","build/","src/","src/build/","cache/",
+                              "src/cache/","parent.log/","a/b/","src/lib/sub/")
+             for name in ["keep.txt","important.log","x.log","cache.bin",".log"]+
+                          ["f%d.mbt"%i for i in range(16)]]
+    policies = [["build/","!build/keep.txt"],["build/*","!build/keep.txt"],
+                ["# CI","*.log","!important.log"],["/build"],["src/**/f?.mbt"],
+                ["**/cache/**"],["dist/","!dist/","dist/*","!dist/f0.mbt"]]
+    gen = random.Random(725)
+    pool = ["*.log","!important.log","**/cache/**","build/","!build/keep.txt",
+            "/dist/","?*.mbt","!src/**/f1.mbt","src/*","!src/lib/","!build/",
+            "cache.bin","**/f?.mbt","/cache/**","!src/*","f1*","!*.mbt"]
+    policies += [gen.sample(pool,gen.randint(2,10)) for _ in range(40)]
+    requests = []
+    expected = []
+    with tempfile.TemporaryDirectory() as d:
+        subprocess.run(["git","init","-q"],cwd=d,check=True)
+        Path(d,"empty").write_bytes(b"")
+        for rules in policies:
+            Path(d,".gitignore").write_bytes(("\n".join(rules)+"\n").encode())
+            p = subprocess.run(["git","-c","core.ignoreCase=false","-c","core.excludesFile=empty",
+                                "check-ignore","--no-index","-z","--stdin"],cwd=d,
+                               input=("\0".join(files)+"\0").encode(),capture_output=True)
+            assert p.returncode in (0,1),p.stderr
+            expected.append(p.stdout.decode().split("\0")[:-1])
+            requests.append(dict(before=[],after=rules,paths=files))
+    p = subprocess.run(["node","cli.cjs","--gitignore"],input="".join(json.dumps(x)+"\n" for x in requests),
+                       text=True,capture_output=True)
+    assert p.returncode==0 and len(p.stdout.splitlines())==len(expected),p.stderr
+    for req,line,ignored in zip(requests,p.stdout.splitlines(),expected):
+        r=json.loads(line)
+        assert r["removed"]==ignored and not r["added"] and r["unchanged"]==len(files)-len(ignored), (req["after"],r)
+    print("PASS",len(policies),"root ignore policies x",len(files),"paths vs git check-ignore")
+
+verify_ignore()

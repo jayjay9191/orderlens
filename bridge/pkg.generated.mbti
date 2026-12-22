@@ -4,6 +4,8 @@ package "jayjay9191/orderlens/bridge"
 // Values
 pub fn compare_tree(String) -> String
 
+pub fn gitignore(String) -> String
+
 pub fn manifest(String) -> String
 
 pub fn run(String) -> String

@@ -58,3 +58,13 @@ pub fn tree(input : String) -> String {
     Err(e) => @json.to_json(e).stringify()
   }
 }
+
+///|
+pub fn gitignore(input : String) -> String {
+  let request : Inventory? = decode(input, 3)
+  guard request is Some(req) else { return "null" }
+  match @lib.audit_gitignore(req.before, req.after, req.paths) {
+    Ok(r) => @json.to_json(r).stringify()
+    Err(e) => @json.to_json(e).stringify()
+  }
+}

@@ -35,7 +35,7 @@ fn audit_entries(
   paths : Array[String],
   tree : Bool,
 ) -> Result[Manifest, TreeProblem] {
-  if before.length() + after.length() > 64 || paths.length() > 100000 {
+  if before.length() + after.length() > RULE_LIMIT || paths.length() > 100000 {
     return Err({ error: "limit", row: -1, other: -1, })
   }
   guard compile(before + after, tree) is Some(p) else {

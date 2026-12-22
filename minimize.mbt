@@ -17,21 +17,21 @@ pub struct Rollback {
 fn Program::rollback(
   self : Program,
   nodes : Array[Node],
-  signatures : Map[UInt64, Int32],
+  signatures : Map[RuleMask, Int32],
   split : Int32,
 ) -> Rollback {
   let forced = []
   let witnesses = []
-  let mut kept = 0UL
+  let mut kept = empty_mask
   // A final virtual exclude-all row checks for any unmet positive obligation.
   for i in split..<=self.actions.length() {
     let is_default = i == self.actions.length()
-    let bit = if is_default { 0UL } else { 1UL << i }
+    let bit = if is_default { empty_mask } else { rule_bit(i) }
     let mut first = nodes.length()
     for mask, node in signatures {
       if node >= first ||
-        (mask & kept) != 0UL ||
-        (!is_default && (mask & bit) == 0UL) {
+        (mask & kept) != empty_mask ||
+        (!is_default && (mask & bit) == empty_mask) {
         continue
       }
       let original = mask.ctz()
@@ -58,22 +58,22 @@ fn Program::rollback(
 /// unchanged if the per-side mask inspection budget runs out.
 fn Program::minimize(
   self : Program,
-  signatures : Map[UInt64, Int32],
+  signatures : Map[RuleMask, Int32],
   chosen : Array[Bool],
   start : Int32,
   end : Int32,
   budget : Int32,
 ) -> Bool {
-  let mut side = 0UL
-  let mut best = 0UL
-  let mut positive = 0UL
+  let mut side = empty_mask
+  let mut best = empty_mask
+  let mut positive = empty_mask
   for i in start..<end {
-    side = side | (1UL << i)
+    side = side | rule_bit(i)
     if chosen[i] {
-      best = best | (1UL << i)
+      best = best | rule_bit(i)
     }
     if self.actions[i] {
-      positive = positive | (1UL << i)
+      positive = positive | rule_bit(i)
     }
   }
   if best.popcnt() <= 1 {
@@ -83,22 +83,22 @@ fn Program::minimize(
     return false
   }
   // Project onto this list. Empty masks always use the default.
-  let masks : Map[UInt64, Bool] = Map([])
+  let masks : Map[RuleMask, Bool] = Map([])
   for signature, _ in signatures {
     let mask = signature & side
-    if mask != 0UL {
+    if mask != empty_mask {
       masks[mask] = self.actions[mask.ctz()]
     }
   }
   let rows = masks.to_array()
   let mut remaining = budget
-  fn search(picked : UInt64, available : UInt64) -> Bool {
+  fn search(picked : RuleMask, available : RuleMask) -> Bool {
     let mut bound = picked.popcnt()
     if bound >= best.popcnt() {
       return true
     }
-    let mut packed = 0UL
-    let mut choices = 0UL
+    let mut packed = empty_mask
+    let mut choices = empty_mask
     for row in rows {
       if remaining == 0 {
         return false
@@ -106,43 +106,43 @@ fn Program::minimize(
       remaining -= 1
       let (mask, want) = row
       let hit = picked & mask
-      if (hit != 0UL && self.actions[hit.ctz()]) == want {
+      if (hit != empty_mask && self.actions[hit.ctz()]) == want {
         continue
       }
       // A wrong first match can only be overridden by an earlier match
       // with the desired action. No match is the implicit final exclusion.
-      let earlier = if hit == 0UL {
+      let earlier = if hit == empty_mask {
         mask
       } else {
-        mask & ((1UL << hit.ctz()) - 1UL)
+        mask & before_bits(hit.ctz())
       }
       let options = earlier &
         available &
         (if want { positive } else { positive.lnot() })
-      if options == 0UL {
+      if options == empty_mask {
         return true
       }
       // Disjoint repair sets require distinct additional rules.
-      if (options & packed) == 0UL {
+      if (options & packed) == empty_mask {
         packed = packed | options
         bound += 1
         if bound >= best.popcnt() {
           return true
         }
       }
-      if choices == 0UL || options.popcnt() < choices.popcnt() {
+      if choices == empty_mask || options.popcnt() < choices.popcnt() {
         choices = options
       }
     }
-    if choices == 0UL {
+    if choices == empty_mask {
       best = picked
       return true
     }
     // Branch on the tightest repair, excluding earlier siblings so that a
     // subsequence satisfying multiple options belongs to just one branch.
     let mut rest = available
-    while choices != 0UL && bound < best.popcnt() {
-      let bit = 1UL << (63 - choices.clz())
+    while choices != empty_mask && bound < best.popcnt() {
+      let bit = rule_bit(choices.last())
       choices = choices ^ bit
       rest = rest ^ bit
       if !search(picked | bit, rest) {
@@ -151,9 +151,9 @@ fn Program::minimize(
     }
     true
   }
-  guard search(0UL, 0UL.lnot()) else { return false }
+  guard search(empty_mask, empty_mask.lnot()) else { return false }
   for i in start..<end {
-    chosen[i] = (best & (1UL << i)) != 0UL
+    chosen[i] = (best & rule_bit(i)) != empty_mask
   }
   true
 }
@@ -164,8 +164,8 @@ fn Program::minimize(
 fn Program::regression_basis(
   self : Program,
   nodes : Array[Node],
-  signatures : Map[UInt64, Int32],
-  order : Array[UInt64],
+  signatures : Map[RuleMask, Int32],
+  order : Array[RuleMask],
 ) -> Array[String]? {
   if signatures.length() > 256 {
     return None
