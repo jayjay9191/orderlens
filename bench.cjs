@@ -8,10 +8,14 @@ if (process.argv[2] === '--fragments') {
   const engines = [['current', require.resolve('./_build/js/release/build/bridge/bridge.js')]]
   if (process.argv[3]) engines.unshift(['prior', require('node:path').resolve(process.argv[3])])
   for (const n of [2, 4, 8, 10]) {
+    let reference
     for (const [name, file] of engines) {
       const row = execFileSync(process.execPath, [__filename, '--sample', file, String(n)])
       const result = JSON.parse(row)
       if (name === 'current') assert.equal(result.status, 'different')
+      if (reference && reference.status === 'different') assert.deepEqual(result.report, reference)
+      reference = result.report
+      delete result.report
       console.log(JSON.stringify({name, ...result}))
     }
   }
@@ -39,7 +43,7 @@ if (process.argv[2] === '--sample') {
     } else assert.equal(report.status, 'limit')
     if (i >= 3) times.push(elapsed)
   }
-  console.log(JSON.stringify({node:process.version, n, status:report.status, states:report.states,
+  console.log(JSON.stringify({node:process.version, n, report, status:report.status, states:report.states,
     medianMs:+times.sort((a,b)=>a-b)[5].toFixed(2), peakRSSKiB:process.resourceUsage().maxRSS}))
   return
 }

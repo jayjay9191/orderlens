@@ -306,6 +306,19 @@ fn Program::step(
   c : Char,
 ) -> Array[Int32] {
   let out = []
+  self.step_into(active, c, out)
+  out
+}
+
+///|
+/// Replay alternates two distinct buffers. Ordinary BFS owns each result.
+fn Program::step_into(
+  self : Program,
+  active : Array[Int32],
+  c : Char,
+  out : Array[Int32],
+) -> Unit {
+  out.clear()
   for pos in active {
     match self.code[pos] {
       Tree => self.add(out, pos)
@@ -315,7 +328,6 @@ fn Program::step(
       End(_) => ()
     }
   }
-  out
 }
 
 ///|
@@ -336,6 +348,7 @@ priv struct State {
 
 ///|
 priv struct Node {
+  witness : String?
   state : State
   parent : Int32
   via : Char
@@ -344,6 +357,9 @@ priv struct Node {
 
 ///|
 fn Program::trace(self : Program, nodes : Array[Node], index : Int32) -> String {
+  if nodes[index].witness is Some(path) {
+    return path
+  }
   let chars = []
   let mut i = index
   while nodes[i].parent >= 0 {
@@ -908,22 +924,30 @@ fn Program::seed_fragments(
   let staged : Array[Node] = []
   let mut replay_work = 0
   for path in paths {
-    let mut parent = 0
     let mut active = self.initial()
-    for i, c in path {
+    let mut spare = []
+    for c in path {
       replay_work += active.length()
       if replay_work > 4000000 {
         return false
       }
-      active = self.step(active, c)
-      let state : State = if i + 1 == path.length() {
-        { active, segment: Name, }
-      } else {
-        { active: [], segment: Start, }
-      }
-      staged.push({ state, parent, via: c, depth: i + 1, })
-      parent = staged.length()
+      self.step_into(active, c, spare)
+      let prev = active
+      active = spare
+      spare = prev
     }
+    // Intermediate states never branch. Keep the original path directly
+    // and commit terminal rows only after validating the entire certificate.
+    if self.reversed {
+      path.rev_in_place()
+    }
+    staged.push({
+      state: { active, segment: Name, },
+      parent: -1,
+      via: '/',
+      depth: path.length(),
+      witness: Some(String::from_array(path)),
+    })
     if strict {
       let mask = self.matches(active)
       if mask == empty_mask || seen.contains(mask) {
@@ -993,7 +1017,9 @@ pub fn compare(
   let mut level = -1
   let start = if bound == 0 { p.initial() } else { [] }
   let root = { active: start, segment: Start, }
-  let nodes : Array[Node] = [{ state: root, parent: -1, via: '/', depth: 0, }]
+  let nodes : Array[Node] = [
+    { state: root, witness: None, parent: -1, via: '/', depth: 0, },
+  ]
   let seeded = bound == 0 && p.seed_fragments(nodes, budget)
   let visited : Map[State, Bool] = Map([])
   visited[root] = true
@@ -1025,6 +1051,7 @@ pub fn compare(
       }
       nodes.push({
         state: { active, segment: Start, },
+        witness: None,
         parent: -1,
         via: '/',
         depth: 0,
@@ -1163,6 +1190,7 @@ pub fn compare(
           visited[key] = true
           nodes.push({
             state: key,
+            witness: None,
             parent: head,
             via: c,
             depth: nodes[head].depth + 1,
@@ -1245,7 +1273,12 @@ pub fn compare(
   }
   {
     ..result,
-    states: nodes.length(),
+    // Keep logical replay cost comparable with the public state budget.
+    states: if seeded {
+      nodes.fold(init=1, fn(total, node) { total + node.depth })
+    } else {
+      nodes.length()
+    },
     cover: minimum_cover(result.changes, split, after.length()),
     basis: p.regression_basis(nodes, signatures, order),
     rollback: Some(p.rollback(nodes, signatures, split)),
