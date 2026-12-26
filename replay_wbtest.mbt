@@ -76,3 +76,19 @@ test "single star endpoints cover every sufficiently long single segment" {
     )
   }
 }
+
+///|
+test "long-run projection preserves both directions and all short combinations" {
+  let long = "+*a????????????????a*"
+  let r = compare([long, "-*.?"], ["+.*", "-*??"], tree_domain=true)
+  assert_eq(r.status, "different")
+  assert_eq(r.added.length(), 2)
+  assert_eq(r.removed.length(), 18)
+  assert_eq(r.basis.unwrap().length(), 8)
+  // The other row cannot match before the proposed long row's
+  // minimum width, so a failed run cannot certify its negative case.
+  guard compile([long, "+*b????????????????b*"], true) is Some(p) else {
+    fail("compile")
+  }
+  assert_eq(p.split_owner(p.owners(), 20000), -1)
+}

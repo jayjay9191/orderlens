@@ -349,6 +349,137 @@ priv struct State {
 }
 
 ///|
+fn advance_segment(current : Segment, c : Char, tree : Bool) -> Segment? {
+  Some(
+    if c == '/' {
+      if current != Name {
+        return None
+      }
+      Start
+    } else if tree && c == '.' {
+      match current {
+        Start => Dot
+        Dot => DotDot
+        DotDot | Name => Name
+      }
+    } else {
+      Name
+    },
+  )
+}
+
+///|
+// Project away one long pattern. If every nonempty projected mask has
+// a witness shorter than its mandatory width, all negative cases are
+// already exact. Positive cases need only one accepting NFA run.
+fn Program::split_owner(
+  self : Program,
+  ends : Array[Int32],
+  budget : Int32,
+) -> Int32 {
+  if ends.is_empty() || self.starts.length() < 2 || budget < 256 {
+    return -1
+  }
+  let mut owner = -1
+  let mut width = 11
+  for start in self.starts {
+    let mut n = 0
+    for i in start..<ends[start] {
+      if self.code[i] is One || self.code[i] is Literal(_) {
+        n += 1
+      }
+    }
+    if n > width {
+      width = n
+      owner = ends[start]
+    }
+  }
+  if owner < 0 {
+    return -1
+  }
+  let root : State = {
+    active: self.initial().filter(pos => ends[pos] != owner),
+    segment: Start,
+  }
+  let queue = [(root, 0)]
+  let visited : Map[State, Bool] = Map([])
+  visited[root] = true
+  let short : Map[RuleMask, Bool] = Map([])
+  let mut head = 0
+  let mut work = 0
+  while head < queue.length() {
+    let (s, d) = queue[head]
+    head += 1
+    if s.segment == Name {
+      let mask = self.matches(s.active)
+      if mask != empty_mask {
+        if d >= width && !short.contains(mask) {
+          return -1
+        }
+        short[mask] = true
+      }
+    }
+    let chars = self.symbols(
+      s.active,
+      self.tree_domain && s.segment is (Start | Dot),
+    )
+    work += (chars.length() + 1) * s.active.length()
+    if work > 200000 {
+      return -1
+    }
+    for c in chars {
+      guard advance_segment(s.segment, c, self.tree_domain) is Some(segment) else {
+        continue
+      }
+      let active = self.step(s.active, c)
+      if active.is_empty() {
+        continue
+      }
+      let next = { active, segment, }
+      if !visited.contains(next) {
+        if queue.length() >= budget.min(1024) {
+          return -1
+        }
+        visited[next] = true
+        queue.push((next, d + 1))
+      }
+    }
+  }
+  owner
+}
+
+///|
+// Keep all other rows deterministic. A failed branch may report only
+// a projected mask whose shorter real witness was proved above.
+fn split_positions(
+  active : Array[Int32],
+  ends : Array[Int32],
+  owner : Int32,
+) -> Array[Array[Int32]] {
+  let mut lo = 0
+  while lo < active.length() && ends[active[lo]] < owner {
+    lo += 1
+  }
+  let mut hi = lo
+  while hi < active.length() && ends[active[hi]] == owner {
+    hi += 1
+  }
+  if hi - lo < 2 {
+    return [active]
+  }
+  let out = []
+  for i in lo..<hi {
+    let branch = active[:lo].to_owned()
+    branch.push(active[i])
+    for j in hi..<active.length() {
+      branch.push(active[j])
+    }
+    out.push(branch)
+  }
+  out
+}
+
+///|
 priv struct Node {
   witness : String?
   state : State
@@ -1056,6 +1187,7 @@ pub fn compare(
     { state: root, witness: None, parent: -1, via: '/', depth: 0, },
   ]
   let seeded = bound == 0 && p.seed_fragments(nodes, budget)
+  let split_end = if seeded { -1 } else { p.split_owner(ends, budget) }
   let visited : Map[State, Bool] = Map([])
   visited[root] = true
   let reached = Array::make(count, "")
@@ -1187,19 +1319,8 @@ pub fn compare(
       continue
     }
     for c in symbols {
-      let segment = if c == '/' {
-        if state.segment != Name {
-          continue
-        }
-        Start
-      } else if tree_domain && c == '.' {
-        match state.segment {
-          Start => Dot
-          Dot => DotDot
-          DotDot | Name => Name
-        }
-      } else {
-        Name
+      guard advance_segment(state.segment, c, tree_domain) is Some(segment) else {
+        continue
       }
       let next = if bound > 0 {
         p.length_step(state.active, c, length - level - 1, tail)
@@ -1211,6 +1332,8 @@ pub fn compare(
       }
       let branches = if ends.is_empty() || next.length() < 2 {
         [next]
+      } else if split_end >= 0 {
+        split_positions(next, ends, split_end)
       } else {
         p.branches(next, ends, signatures)
       }
