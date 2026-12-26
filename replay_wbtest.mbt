@@ -92,3 +92,21 @@ test "long-run projection preserves both directions and all short combinations" 
   }
   assert_eq(p.split_owner(p.owners(), 20000), -1)
 }
+
+///|
+test "long literal exceptions are checked against the projected wildcard" {
+  let long = "+**a????????????????b**"
+  let file = "assets/icons/placeholder.png"
+  for tree in [false, true] {
+    let r = compare([long, "-**.?"], ["+**x**", "-" + file], tree_domain=tree)
+    assert_eq(r.status, "different")
+    assert_eq(r.removed.length(), 18)
+    assert_eq(r.added.length(), 1)
+    assert_true(r.basis.unwrap().contains(file))
+  }
+  // The literal actually matches. Never assume the negative branch.
+  guard compile([long, "-assets/a0123456789abcdefb"], true) is Some(p) else {
+    fail("compile")
+  }
+  assert_eq(p.split_owner(p.owners(), 20000), -1)
+}

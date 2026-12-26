@@ -382,20 +382,56 @@ fn Program::split_owner(
   }
   let mut owner = -1
   let mut width = 11
+  let mut fixed = empty_mask
   for start in self.starts {
     let mut n = 0
+    let mut literal = true
     for i in start..<ends[start] {
+      if !(self.code[i] is Literal(_)) {
+        literal = false
+      }
       if self.code[i] is One || self.code[i] is Literal(_) {
         n += 1
       }
     }
-    if n > width {
+    // A literal path has no competing NFA runs, regardless of width.
+    if literal && self.code[ends[start]] is End(bits) {
+      fixed = fixed | bits
+    } else if n > width {
       width = n
       owner = ends[start]
     }
   }
   if owner < 0 {
     return -1
+  }
+  // A mask containing a literal identifies a single path. Replay that
+  // path on the removed row. If it cannot match, every branch gives
+  // the same negative answer, even beyond the mandatory width.
+  let mut excluded = empty_mask
+  let mut replay = 0
+  let initial = self.initial().filter(pos => ends[pos] == owner)
+  for start in self.starts {
+    guard self.code[ends[start]] is End(bits) &&
+      (fixed & bits) != empty_mask &&
+      ends[start] - start >= width else {
+      continue
+    }
+    let mut active = initial
+    for i in start..<ends[start] {
+      if active.is_empty() {
+        break
+      }
+      replay += active.length()
+      if replay > 200000 {
+        return -1
+      }
+      guard self.code[i] is Literal(c) else { return -1 }
+      active = self.step(active, c)
+    }
+    if self.matches(active) == empty_mask {
+      excluded = excluded | bits
+    }
   }
   let root : State = {
     active: self.initial().filter(pos => ends[pos] != owner),
@@ -406,14 +442,16 @@ fn Program::split_owner(
   visited[root] = true
   let short : Map[RuleMask, Bool] = Map([])
   let mut head = 0
-  let mut work = 0
+  let mut work = replay
   while head < queue.length() {
     let (s, d) = queue[head]
     head += 1
     if s.segment == Name {
       let mask = self.matches(s.active)
       if mask != empty_mask {
-        if d >= width && !short.contains(mask) {
+        if d >= width &&
+          !short.contains(mask) &&
+          (mask & excluded) == empty_mask {
           return -1
         }
         short[mask] = true
