@@ -90,7 +90,7 @@ test "long-run projection preserves both directions and all short combinations" 
   guard compile([long, "+*b????????????????b*"], true) is Some(p) else {
     fail("compile")
   }
-  assert_eq(p.split_owner(p.owners(), 20000), -1)
+  assert_true(p.split_owner(p.owners(), 20000) is None)
 }
 
 ///|
@@ -104,9 +104,22 @@ test "long literal exceptions are checked against the projected wildcard" {
     assert_eq(r.added.length(), 1)
     assert_true(r.basis.unwrap().contains(file))
   }
-  // The literal actually matches. Never assume the negative branch.
-  guard compile([long, "-assets/a0123456789abcdefb"], true) is Some(p) else {
-    fail("compile")
-  }
-  assert_eq(p.split_owner(p.owners(), 20000), -1)
+}
+
+///|
+test "literal hits restore duplicate wildcard bits on every split run" {
+  let file = "assets/a0123456789abcdefb"
+  let long = "**a????????????????b**"
+  let r = compare(
+    ["+" + long, "-" + file],
+    ["-" + file, "+" + long],
+    tree_domain=true,
+  )
+  assert_eq(r.status, "different")
+  assert_eq(r.removed, file)
+  assert_eq(r.added, "")
+  let paths = r.basis.unwrap()
+  assert_eq(paths.length(), 2)
+  assert_true(paths.contains(file))
+  assert_eq(r.shadow_before, [1])
 }

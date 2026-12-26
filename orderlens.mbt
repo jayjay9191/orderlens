@@ -369,16 +369,15 @@ fn advance_segment(current : Segment, c : Char, tree : Bool) -> Segment? {
 }
 
 ///|
-// Project away one long pattern. If every nonempty projected mask has
-// a witness shorter than its mandatory width, all negative cases are
-// already exact. Positive cases need only one accepting NFA run.
+// Project away one long pattern. Each projected mask must either
+// have a shorter witness or identify a literal path with known membership.
 fn Program::split_owner(
   self : Program,
   ends : Array[Int32],
   budget : Int32,
-) -> Int32 {
+) -> (Int32, RuleMask, RuleMask)? {
   if ends.is_empty() || self.starts.length() < 2 || budget < 256 {
-    return -1
+    return None
   }
   let mut owner = -1
   let mut width = 11
@@ -403,12 +402,11 @@ fn Program::split_owner(
     }
   }
   if owner < 0 {
-    return -1
+    return None
   }
   // A mask containing a literal identifies a single path. Replay that
-  // path on the removed row. If it cannot match, every branch gives
-  // the same negative answer, even beyond the mandatory width.
-  let mut excluded = empty_mask
+  // path on the removed row and save its exact inclusion decision.
+  let mut included = empty_mask
   let mut replay = 0
   let initial = self.initial().filter(pos => ends[pos] == owner)
   for start in self.starts {
@@ -424,13 +422,13 @@ fn Program::split_owner(
       }
       replay += active.length()
       if replay > 200000 {
-        return -1
+        return None
       }
-      guard self.code[i] is Literal(c) else { return -1 }
+      guard self.code[i] is Literal(c) else { return None }
       active = self.step(active, c)
     }
-    if self.matches(active) == empty_mask {
-      excluded = excluded | bits
+    if self.matches(active) != empty_mask {
+      included = included | bits
     }
   }
   let root : State = {
@@ -449,10 +447,8 @@ fn Program::split_owner(
     if s.segment == Name {
       let mask = self.matches(s.active)
       if mask != empty_mask {
-        if d >= width &&
-          !short.contains(mask) &&
-          (mask & excluded) == empty_mask {
-          return -1
+        if d >= width && !short.contains(mask) && (mask & fixed) == empty_mask {
+          return None
         }
         short[mask] = true
       }
@@ -463,7 +459,7 @@ fn Program::split_owner(
     )
     work += (chars.length() + 1) * s.active.length()
     if work > 200000 {
-      return -1
+      return None
     }
     for c in chars {
       guard advance_segment(s.segment, c, self.tree_domain) is Some(segment) else {
@@ -476,14 +472,15 @@ fn Program::split_owner(
       let next = { active, segment, }
       if !visited.contains(next) {
         if queue.length() >= budget.min(1024) {
-          return -1
+          return None
         }
         visited[next] = true
         queue.push((next, d + 1))
       }
     }
   }
-  owner
+  guard self.code[owner] is End(bits) else { return None }
+  Some((owner, included, bits))
 }
 
 ///|
@@ -1225,7 +1222,11 @@ pub fn compare(
     { state: root, witness: None, parent: -1, via: '/', depth: 0, },
   ]
   let seeded = bound == 0 && p.seed_fragments(nodes, budget)
-  let split_end = if seeded { -1 } else { p.split_owner(ends, budget) }
+  let (split_end, included, owner_bits) = if seeded {
+    (-1, empty_mask, empty_mask)
+  } else {
+    p.split_owner(ends, budget).unwrap_or((-1, empty_mask, empty_mask))
+  }
   let visited : Map[State, Bool] = Map([])
   visited[root] = true
   let reached = Array::make(count, "")
@@ -1273,7 +1274,14 @@ pub fn compare(
     // For an identical set of matching rows, all winners, fallbacks and
     // deletion outcomes coincide. Only its first BFS path can be shortest.
     let mask = if state.segment == Name {
-      p.matches(state.active)
+      let found = p.matches(state.active)
+      // Every split run reaching a literal spells the same complete
+      // path. Restore all duplicate owner bits even on a failed run.
+      if split_end >= 0 && (found & included) != empty_mask {
+        found | owner_bits
+      } else {
+        found
+      }
     } else {
       empty_mask
     }
