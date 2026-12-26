@@ -653,7 +653,7 @@ fn Program::fragment_paths(self : Program) -> (Array[Array[Char]], Bool)? {
   // A pinned pair may need extra space to avoid the excluded endpoint.
   // Require distinct replay masks for every placement-derived certificate.
   if pinned || patterns.length() > 2 || patterns.any(p => p.length() < 3) {
-    guard group_paths(fragments, fresh, self.tree_domain) is Some(paths) else {
+    guard group_paths(fragments, fresh, self.tree_domain, tree) is Some(paths) else {
       return None
     }
     return Some((paths, true))
@@ -705,6 +705,7 @@ fn group_paths(
   fragments : Array[(Array[Token], Bool, Bool)],
   fresh : Char,
   tree : Bool,
+  crosses_slash : Bool,
 ) -> Array[Array[Char]]? {
   fragments.sort_by((a, b) => b.0.length() - a.0.length())
   let patterns = fragments.map(f => f.0)
@@ -715,7 +716,26 @@ fn group_paths(
   let at_start = Array::make(n, 0)
   let at_end = Array::make(n, 0)
   for i, long in patterns {
+    // A dot-only occurrence cannot occupy a whole tree segment.
+    let width = if tree &&
+      long.length() <= 2 &&
+      long.all(t => t is Literal('.')) {
+      long.length() + 1
+    } else {
+      long.length()
+    }
     for j, short in patterns {
+      // With single stars the entire matched path is one segment.
+      // A one-character endpoint is also guaranteed across double
+      // stars since valid paths never start or end in a slash.
+      let endpoint = fragments[j].1 || fragments[j].2
+      if i != j &&
+        short.length() <= width &&
+        (!crosses_slash || !endpoint || short.length() == 1) &&
+        short.all(t => t is One) {
+        implies[i] = implies[i] | (1 << j)
+        continue
+      }
       if i == j || short.length() > long.length() {
         continue
       }

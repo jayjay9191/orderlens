@@ -56,3 +56,23 @@ test "short dot and wildcard masks use the shortest legal segment" {
     }
   }
 }
+
+///|
+test "single star endpoints cover every sufficiently long single segment" {
+  for tree in [true, false] {
+    let r = compare(
+      ["+*a????????????????a*", "-*?*"],
+      ["+??*", "-*.."],
+      tree_domain=tree,
+    )
+    assert_eq(r.status, "different")
+    assert_eq(r.added.length(), 2)
+    assert_eq(r.removed, "")
+    let paths = r.basis.unwrap()
+    assert_true(
+      paths.any(p => {
+        p.has_suffix("..") && p.length() == (if tree { 3 } else { 2 })
+      }),
+    )
+  }
+}
