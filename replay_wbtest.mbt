@@ -18,3 +18,24 @@ test "fragment replay retains only terminal witnesses" {
     assert_true(p.trace(nodes, i).length() >= 18)
   }
 }
+
+///|
+test "short competing literals remain exact without admitting dot segments" {
+  let left = "+**a????????????????b**"
+  let right = "+**c????????????????d**"
+  for small in ["x", "xy", ".x", "x?"] {
+    for tree in [true, false] {
+      let r = compare([left, "-**" + small + "**"], [right], tree_domain=tree)
+      assert_eq(r.status, "different")
+      assert_eq(r.added.length(), 18)
+      assert_eq(r.removed.length(), 18)
+      assert_true(r.states < 200)
+    }
+  }
+  for short in [".", "..", ".?", "?"] {
+    guard compile([left, "+**" + short + "**", right], true) is Some(p) else {
+      fail("compile")
+    }
+    assert_true(p.fragment_paths() is None)
+  }
+}

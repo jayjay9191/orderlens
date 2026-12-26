@@ -623,7 +623,10 @@ fn Program::fragment_paths(self : Program) -> (Array[Array[Char]], Bool)? {
       i += 1
     }
     let suffix = self.code[i] is End(_)
-    if part.length() < 3 ||
+    // Short fragments are safe in both domains if every occurrence
+    // contains a non-dot literal. Otherwise the shortest fill could
+    // be a forbidden tree segment, so leave it to the general search.
+    if (part.length() < 3 && !part.any(t => t is Literal(c) && c != '.')) ||
       (prefix && suffix) ||
       (!suffix && !(self.code[i + 1] is End(_))) {
       return None
@@ -663,7 +666,7 @@ fn Program::fragment_paths(self : Program) -> (Array[Array[Char]], Bool)? {
   }
   // A shortest joint witness spans two touching or overlapping occurrences.
   // Try both orders, including containment. No slash or dot-only segment
-  // is required: each fragment already has at least three characters.
+  // is required by the fragment admission check above.
   let mut best = fill(a) + fill(b)
   for (left, right) in [(a, b), (b, a)] {
     for offset in 0..<left.length() {
