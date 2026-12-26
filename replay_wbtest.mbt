@@ -32,10 +32,27 @@ test "short competing literals remain exact without admitting dot segments" {
       assert_true(r.states < 200)
     }
   }
-  for short in [".", "..", ".?", "?"] {
-    guard compile([left, "+**" + short + "**", right], true) is Some(p) else {
-      fail("compile")
+}
+
+///|
+test "short dot and wildcard masks use the shortest legal segment" {
+  for (part, width) in [(".", 2), ("..", 3), ("?", 1), (".?", 2), ("??", 2)] {
+    for tree in [true, false] {
+      let r = compare(
+        ["+**a????????????????b**", "-**" + part + "**"],
+        ["+**c????????????????d**"],
+        tree_domain=tree,
+      )
+      assert_eq(r.status, "different")
+      assert_eq(r.added.length(), 18)
+      assert_eq(r.removed.length(), 18)
+      let paths = r.basis.unwrap()
+      assert_true(
+        paths.any(x => x.length() == (if tree { width } else { part.length() })),
+      )
+      if tree {
+        assert_false(paths.any(x => x == "." || x == ".."))
+      }
     }
-    assert_true(p.fragment_paths() is None)
   }
 }

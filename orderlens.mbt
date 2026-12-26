@@ -12,6 +12,7 @@ priv enum Token {
 ///|
 priv struct Program {
   code : Array[Token]
+  tree_domain : Bool
   opposed : Bool
   reversed : Bool
   subsumes_from : Array[Int32]
@@ -232,6 +233,7 @@ fn compile(
     actions,
     subsumes_from,
     reversed,
+    tree_domain: tree,
     opposed: forward >= 12 && backward >= 12,
   })
 }
@@ -623,10 +625,7 @@ fn Program::fragment_paths(self : Program) -> (Array[Array[Char]], Bool)? {
       i += 1
     }
     let suffix = self.code[i] is End(_)
-    // Short fragments are safe in both domains if every occurrence
-    // contains a non-dot literal. Otherwise the shortest fill could
-    // be a forbidden tree segment, so leave it to the general search.
-    if (part.length() < 3 && !part.any(t => t is Literal(c) && c != '.')) ||
+    if part.is_empty() ||
       (prefix && suffix) ||
       (!suffix && !(self.code[i + 1] is End(_))) {
       return None
@@ -640,7 +639,7 @@ fn Program::fragment_paths(self : Program) -> (Array[Array[Char]], Bool)? {
   // those literal positions are forced and no exclusive witness exists.
   let mut fresh = '/'
   for c in alphabet {
-    if !used[c.to_int()] {
+    if !used[c.to_int()] && (!self.tree_domain || c != '.') {
       fresh = c
       break
     }
@@ -653,8 +652,10 @@ fn Program::fragment_paths(self : Program) -> (Array[Array[Char]], Bool)? {
   }
   // A pinned pair may need extra space to avoid the excluded endpoint.
   // Require distinct replay masks for every placement-derived certificate.
-  if pinned || patterns.length() > 2 {
-    guard group_paths(fragments, fresh) is Some(paths) else { return None }
+  if pinned || patterns.length() > 2 || patterns.any(p => p.length() < 3) {
+    guard group_paths(fragments, fresh, self.tree_domain) is Some(paths) else {
+      return None
+    }
     return Some((paths, true))
   }
   let a = patterns[0]
@@ -666,7 +667,7 @@ fn Program::fragment_paths(self : Program) -> (Array[Array[Char]], Bool)? {
   }
   // A shortest joint witness spans two touching or overlapping occurrences.
   // Try both orders, including containment. No slash or dot-only segment
-  // is required by the fragment admission check above.
+  // is required for two fragments of width at least three.
   let mut best = fill(a) + fill(b)
   for (left, right) in [(a, b), (b, a)] {
     for offset in 0..<left.length() {
@@ -703,6 +704,7 @@ fn Program::fragment_paths(self : Program) -> (Array[Array[Char]], Bool)? {
 fn group_paths(
   fragments : Array[(Array[Token], Bool, Bool)],
   fresh : Char,
+  tree : Bool,
 ) -> Array[Array[Char]]? {
   fragments.sort_by((a, b) => b.0.length() - a.0.length())
   let patterns = fragments.map(f => f.0)
@@ -848,6 +850,11 @@ fn group_paths(
     // constraints need storage; a fresh symbol fills all remaining slots.
     fn place(index : Int32, path : Array[Char]) -> Array[Char]? {
       if index == selected.length() {
+        // These witnesses have no separators. A fresh non-dot fills
+        // every free slot, so an all-dot short path is forced invalid.
+        if tree && path.length() <= 2 && !path.any(c => c != '.') {
+          return None
+        }
         return Some(path)
       }
       let (part, prefix, suffix, skip_left, skip_right) = selected[index]
@@ -888,6 +895,11 @@ fn group_paths(
     // A spare can be needed to separate a pinned occurrence from the
     // opposite endpoint. No other placement tests depend on gap lengths.
     upper += (margins & 1) + (margins >> 1)
+    // A forced "." or ".." may need a free slot. At length three even
+    // an all-dot segment is legal, so longer gaps need no extra slack.
+    if tree && upper < 3 {
+      upper = 3
+    }
     // Two incompatible prefixes or suffixes may have no joint witness.
     for length in lower..<=upper {
       if place(0, Array::make(length, fresh)) is Some(path) {
