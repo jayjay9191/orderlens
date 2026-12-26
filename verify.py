@@ -663,3 +663,21 @@ def verify_ignore():
     print("PASS",len(policies),"root ignore policies x",len(files),"paths vs git check-ignore")
 
 verify_ignore()
+
+
+def verify_inventory_boundaries():
+    import subprocess, json
+    paths=[f'services/frontend/packages/client/build/assets/chunks/release/product/bundle-{i:05}.js' for i in range(4000)]
+    before=[f'*.temp{i}' for i in range(80)]+['*.js']
+    after=before+['!bundle-00000.js','!bundle-03999.js']
+    line=json.dumps(dict(before=before,after=after,paths=paths)).encode()
+    bad=b'{"before":["#\xff"],"after":[],"paths":["a"]}'
+    tail=json.dumps(dict(before=['out/'],after=['out/*','!out/a'],paths=['out/b','out/a','other','out/c'])).encode()
+    p=subprocess.run(['node','cli.cjs','--gitignore'],input=b'\xef\xbb\xbf'+line+b'\n'+bad+b'\n'+tail,capture_output=True)
+    assert p.returncode==2
+    assert list(map(json.loads,p.stdout.splitlines()))==[
+        dict(added=[paths[0],paths[-1]],removed=[],unchanged=3998),None,
+        dict(added=['out/a'],removed=[],unchanged=3)]
+    print('PASS shared prefixes, ignored ancestors, malformed UTF-8 and JSONL recovery')
+
+verify_inventory_boundaries()

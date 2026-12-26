@@ -86,17 +86,48 @@ fn ignore_program(
 }
 
 ///|
+// One cursor per policy. Cache the last path only, and charge every
+// character even on a hit. A rejected ancestor never enters the cache.
+priv struct IgnoreCursor {
+  mut path : String
+  states : Array[Array[Int32]]
+  mut stored : Int32
+}
+
+///|
+fn IgnoreProgram::cursor(self : IgnoreProgram) -> IgnoreCursor {
+  let root = self.program.initial()
+  { path: "", states: [root], stored: root.length(), }
+}
+
+///|
 /// Decide each ancestor first. Git does not descend into excluded directories,
 /// even when a later rule would explicitly keep a child.
 fn IgnoreProgram::visible(
   self : IgnoreProgram,
   path : String,
   remaining : Ref[Int32],
+  cache : IgnoreCursor,
 ) -> Bool? {
   let p = self.program
-  let mut active = p.initial()
-  for c in path {
-    remaining.val -= active.length() + 1
+  remaining.val -= path.length()
+  if remaining.val < 0 {
+    return None
+  }
+  let mut shared = 0
+  while shared < path.length() &&
+        shared + 1 < cache.states.length() &&
+        path[shared] == cache.path[shared] {
+    shared += 1
+  }
+  while cache.states.length() > shared + 1 {
+    cache.stored -= cache.states.pop().unwrap().length()
+  }
+  cache.path = path
+  let mut active = cache.states[shared]
+  for i in shared..<path.length() {
+    let c = path[i].to_int().to_char().unwrap()
+    remaining.val -= active.length()
     if remaining.val < 0 {
       return None
     }
@@ -109,6 +140,11 @@ fn IgnoreProgram::visible(
     active = p.step(active, c)
     if active.is_empty() {
       return Some(true)
+    }
+    if cache.states.length() == i + 1 &&
+      cache.stored + active.length() <= 100000 {
+      cache.states.push(active)
+      cache.stored += active.length()
     }
   }
   let hits = p.matches(active) & self.files
@@ -136,14 +172,20 @@ pub fn audit_gitignore(
   let added = []
   let removed = []
   let mut unchanged = 0
+  let old_cursor = old.cursor()
+  let new_cursor = newer.cursor()
   let remaining = Ref(20000000)
   for row, path in paths {
     if path.has_suffix("/") {
       continue
     }
     let problem : TreeProblem = { error: "limit", row, other: -1, }
-    guard old.visible(path, remaining) is Some(a) else { return Err(problem) }
-    guard newer.visible(path, remaining) is Some(b) else { return Err(problem) }
+    guard old.visible(path, remaining, old_cursor) is Some(a) else {
+      return Err(problem)
+    }
+    guard newer.visible(path, remaining, new_cursor) is Some(b) else {
+      return Err(problem)
+    }
     if a == b {
       unchanged += 1
     } else if b {

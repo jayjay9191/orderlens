@@ -35,13 +35,37 @@ function checkLine(line) {
   else if (flag && !process.exitCode && (expansionOnly ? report.added : verdict.startsWith('different'))) process.exitCode = 1
 }
 
-// JSONL splits at LF only. readline also splits at U+2028 and U+2029.
-let tail = ''
-process.stdin.setEncoding('utf8').on('data', chunk => {
-  const lines = (tail + chunk).split('\n')
-  tail = lines.pop()
-  for (const line of lines) checkLine(line)
+// Split raw bytes on LF, then decode each record strictly. A bad line
+// must not corrupt the next request or disappear inside a Git comment.
+const decoder = new TextDecoder('utf-8', {fatal:true, ignoreBOM:true})
+let pieces = []
+function finishLine(bytes) {
+  if (pieces.length) {
+    pieces.push(bytes)
+    bytes = Buffer.concat(pieces)
+    pieces = []
+  }
+  let line
+  try { line = decoder.decode(bytes) }
+  catch {
+    seen = true
+    firstLine = false
+    console.log('null')
+    process.exitCode = 2
+    return
+  }
+  checkLine(line)
+}
+process.stdin.on('data', chunk => {
+  let start = 0
+  for (;;) {
+    const end = chunk.indexOf(10, start)
+    if (end < 0) break
+    finishLine(chunk.subarray(start,end))
+    start = end + 1
+  }
+  if (start < chunk.length) pieces.push(chunk.subarray(start))
 }).on('end', () => {
-  if (tail) checkLine(tail)
+  if (pieces.length) finishLine(Buffer.alloc(0))
   if (!seen) process.exitCode = 2
 })
