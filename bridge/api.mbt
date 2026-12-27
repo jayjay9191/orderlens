@@ -15,11 +15,13 @@ fn[T : @json.FromJson] decode(input : String, count : Int32) -> T? {
 }
 
 ///|
+#export_name("run")
 pub fn run(input : String) -> String {
   compare_input(input, false)
 }
 
 ///|
+#export_name("compare_tree")
 pub fn compare_tree(input : String) -> String {
   compare_input(input, true)
 }
@@ -40,6 +42,7 @@ priv struct Inventory {
 }
 
 ///|
+#export_name("manifest")
 pub fn manifest(input : String) -> String {
   let request : Inventory? = decode(input, 3)
   guard request is Some(req) else { return "null" }
@@ -50,6 +53,7 @@ pub fn manifest(input : String) -> String {
 }
 
 ///|
+#export_name("tree")
 pub fn tree(input : String) -> String {
   let request : Inventory? = decode(input, 3)
   guard request is Some(req) else { return "null" }
@@ -60,6 +64,7 @@ pub fn tree(input : String) -> String {
 }
 
 ///|
+#export_name("gitignore")
 pub fn gitignore(input : String) -> String {
   let request : Inventory? = decode(input, 3)
   guard request is Some(req) else { return "null" }

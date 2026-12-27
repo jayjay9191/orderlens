@@ -3,10 +3,11 @@ import {
   "moonbitlang/core/json",
 }
 
+pkgtype(kind: "foreign_library")
+
 options(
   link: {
     "js": {
-      "exports": [ "run", "compare_tree", "manifest", "tree", "gitignore" ],
       "format": "cjs",
     },
   },

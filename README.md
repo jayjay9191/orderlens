@@ -77,7 +77,37 @@ Windows、Node v24.19.0、Moon 0.1.20261117，旧版为 [72cec4a](https://github
 
 为什么可以停止？记星号前、后的最大固定宽度分别为 P、S，无星号模式的最大长度为 E。超过 `max(P+S+3, E+1)` 的合法路径，可以保留两端 P、S 个字符，中间根据有没有斜杠换成 `a` 或 `a/a`，必要时补普通字符使长度仍大于 E。两端连接处保持合法，单星号能否匹配中段也不变。这样每个匹配集合都有界内代表。所有长度共享同一份状态及工作量预算，提前耗尽时不输出完整证明。
 
-## 先运行一次
+## 作为 MoonBit 库使用
+
+使用 `moonc 1.0.0-rc3` 或更高版本，先用 `moon version --all` 确认编译器版本。在已有 MoonBit 模块根目录安装 [jayjay9191/orderlens](https://mooncakes.io/docs/jayjay9191/orderlens)。
+
+```sh
+moon add jayjay9191/orderlens
+```
+
+新建子目录 `try_orderlens`，将以下内容保存为该目录的 `moon.pkg`。
+
+```moonbit
+import {
+  "jayjay9191/orderlens",
+}
+
+pkgtype(kind: "executable")
+```
+
+同目录的 `main.mbt` 只调用公开接口。
+
+```moonbit
+///|
+fn main {
+  let r = @orderlens.compare(["-build/**", "+**"], ["+**", "-build/**"])
+  println(r.added)
+}
+```
+
+在模块根目录执行 `moon run try_orderlens`，应输出 `build/a`。新规则将 build 目录中的文件纳入发布范围。
+
+## 从源码运行
 
 在项目根目录用 MoonBit 执行下面两条命令，无需下载样本。第一条应输出 JSON，`status` 为 `different`，最短误收路径为 `build/a`。第二条运行[五个可执行示例](quickstart.mbt.md)。
 
@@ -287,9 +317,10 @@ node bench.cjs
 
 ## 从源代码复跑
 
-使用 MoonBit 工具链，命令行桥接和演示构建另需 Node.js 20+。核心库只依赖 MoonBit 标准库。已在 Windows 的 moon 0.1.20261117、moonc 0.10.21、Node.js 24 下验证。原生目标需要本机 C 工具链。
+使用 MoonBit 工具链，命令行桥接和演示构建另需 Node.js 20+。核心库只依赖 MoonBit 标准库。Linux CI 使用稳定版工具链，对源码和解压后的包分别执行检查、四端测试和 JS 构建。原生目标需要本机 C 工具链。
 
 ```sh
+moon check --deny-warn --target wasm,wasm-gc,js,native
 moon run cmd/main
 moon test --target wasm,wasm-gc,js
 moon test --target native
