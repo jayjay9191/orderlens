@@ -681,3 +681,35 @@ def verify_inventory_boundaries():
     print('PASS shared prefixes, ignored ancestors, malformed UTF-8 and JSONL recovery')
 
 verify_inventory_boundaries()
+
+
+def check_segment_competition():
+    # Disjoint endpoint letters force different start positions. A set of k
+    # long fragments needs width+2+k-1 characters. Consecutive starts suffice.
+    for tree in (False, True):
+        trials = []
+        for width in (10, 16, 24, 40):
+            for left in ('*', '**'):
+                for right in ('', '?', '**'):
+                    rows = ['+'+left+a+'?'*width+b+right for a,b in ('ab','cd','ef')]
+                    trials.append((width,left,right,dict(before=rows,after=['-'+left+'a?'+right]+rows)))
+        run = subprocess.run(['node','cli.cjs','--no-expand']+(['--tree-domain'] if tree else []),
+            text=True, input=''.join(json.dumps(t[-1])+'\n' for t in trials), capture_output=True, check=True)
+        for (w,left,right,request),line in zip(trials,run.stdout.splitlines(),strict=True):
+            r=json.loads(line)
+            assert r['status']=='different' and not r['added'] and r['rollback']['forced']==[0],r
+            assert len(r['removed'])==w+2+(right=='?'),r
+            if right!='**':
+                continue
+            def mask(path):
+                segment = path.split('/')[0] if left=='*' else path
+                return sum(1<<i for i,ab in enumerate(('ab','cd','ef'))
+                           if re.search(ab[0]+'[^/]{'+str(w)+'}'+ab[1],segment)) + (
+                               8 if re.search('a[^/]',segment) else 0)
+            got={mask(path):len(path) for path in r['basis'] if mask(path)}
+            expected={m:(w+1+bin(m&7).count('1') if m&7 else 2)
+                      for m in range(1,16) if not (m&1 and not m&8)}
+            assert got==expected,(request,got,expected)
+    print('PASS 48 competing policies including shortest membership witnesses')
+
+check_segment_competition()

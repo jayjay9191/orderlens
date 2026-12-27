@@ -14,6 +14,7 @@ priv struct Program {
   code : Array[Token]
   tree_domain : Bool
   opposed : Bool
+  dense_fragments : Bool
   reversed : Bool
   subsumes_from : Array[Int32]
   starts : Array[Int32]
@@ -235,6 +236,7 @@ fn compile(
     reversed,
     tree_domain: tree,
     opposed: forward >= 12 && backward >= 12,
+    dense_fragments: starts.length() >= 3 && forward >= 10 && backward >= 10,
   })
 }
 
@@ -753,7 +755,11 @@ fn Program::length_step(
 // Fixed-width fragments with matching wildcard kinds. A missing leading
 // or trailing wildcard pins that occurrence to the corresponding endpoint.
 fn Program::fragment_paths(self : Program) -> (Array[Array[Char]], Bool)? {
-  if !self.opposed || self.starts.length() < 2 || self.starts.length() > 24 {
+  if self.starts.length() < 2 || self.starts.length() > 24 {
+    return None
+  }
+  // Several simultaneous runs can exhaust BFS before one run is very wide.
+  if !self.opposed && !self.dense_fragments {
     return None
   }
   let mut first_edge = self.starts[0]
@@ -768,6 +774,18 @@ fn Program::fragment_paths(self : Program) -> (Array[Array[Char]], Bool)? {
       t is Star
     }
   }
+  // *part** sees only the first segment, **part* only the last.
+  // If every pattern uses the same orientation, projecting a nonempty
+  // match onto that segment preserves the entire mask and cannot lengthen
+  // a witness. Never mix orientations, pinned ends or internal separators.
+  let mut last_edge = first_edge
+  while !(self.code[last_edge] is End(_)) {
+    last_edge += 1
+  }
+  let mixed = first_edge == self.starts[0] &&
+    last_edge > first_edge + 1 &&
+    (self.code[last_edge - 1] is Star || self.code[last_edge - 1] is Tree) &&
+    !edge(self.code[last_edge - 1])
   let patterns : Array[Array[Token]] = []
   let fragments = []
   let mut pinned = false
@@ -776,7 +794,9 @@ fn Program::fragment_paths(self : Program) -> (Array[Array[Char]], Bool)? {
     let prefix = !edge(self.code[start])
     let part = []
     let mut i = if prefix { start } else { start + 1 }
-    while !edge(self.code[i]) && !(self.code[i] is End(_)) {
+    while !(self.code[i] is Star ||
+          self.code[i] is Tree ||
+          self.code[i] is End(_)) {
       match self.code[i] {
         One => ()
         Literal(c) => {
@@ -791,6 +811,13 @@ fn Program::fragment_paths(self : Program) -> (Array[Array[Char]], Bool)? {
       i += 1
     }
     let suffix = self.code[i] is End(_)
+    if mixed {
+      if prefix || suffix || edge(self.code[i]) {
+        return None
+      }
+    } else if !suffix && !edge(self.code[i]) {
+      return None
+    }
     if part.is_empty() ||
       (prefix && suffix) ||
       (!suffix && !(self.code[i + 1] is End(_))) {
@@ -819,7 +846,8 @@ fn Program::fragment_paths(self : Program) -> (Array[Array[Char]], Bool)? {
   // A pinned pair may need extra space to avoid the excluded endpoint.
   // Require distinct replay masks for every placement-derived certificate.
   if pinned || patterns.length() > 2 || patterns.any(p => p.length() < 3) {
-    guard group_paths(fragments, fresh, self.tree_domain, tree) is Some(paths) else {
+    guard group_paths(fragments, fresh, self.tree_domain, tree && !mixed)
+      is Some(paths) else {
       return None
     }
     return Some((paths, true))

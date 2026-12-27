@@ -123,3 +123,31 @@ test "literal hits restore duplicate wildcard bits on every split run" {
   assert_true(paths.contains(file))
   assert_eq(r.shadow_before, [1])
 }
+
+///|
+test "segment projection requires a common orientation and preserves priority" {
+  let first = ["+*a??????????b**", "+*c??????????d**", "+*e??????????f**"]
+  let last = ["+**a??????????b*", "+**c??????????d*", "+**e??????????f*"]
+  for tree_domain in [true, false] {
+    for (rules, deny) in [(first, "-*a?**"), (last, "-**a?*")] {
+      let r = compare(rules, [deny] + rules, tree_domain~)
+      assert_eq(r.status, "different")
+      assert_eq(r.removed.length(), 12)
+      assert_eq(r.added, "")
+      assert_eq(r.rollback.unwrap().forced, [0])
+      let tiny = compare(rules, [deny] + rules, tree_domain~, budget=2)
+      assert_eq(tiny.status, "limit")
+      assert_true(tiny.basis is None)
+    }
+  }
+  for
+    rows in [
+      first + last,
+      first + ["+**a?**"],
+      last + ["+a**"],
+      first + ["+*a/b**"],
+    ] {
+    guard compile(rows, true) is Some(p) else { fail("compile") }
+    assert_true(p.fragment_paths() is None)
+  }
+}

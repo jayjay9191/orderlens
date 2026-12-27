@@ -17,7 +17,7 @@ src/app.mbt</textarea>
 <div class="line"><button class="solid" id="gitCheck">核对 Git 清单</button><small>区分大小写 · 不支持字符组、反斜杠转义或嵌套规则文件</small></div>
 <div id="gitOutput" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere;margin-top:10px"></div>
 </details></section>
-<nav><button>打包目录误入</button><button>两条规则联合覆盖</button><button>跨层匹配</button><button>目录迁移</button><button>能删哪一条？</button><button>批量精简</button><button>发布清单审查</button><button>最少回归样例</button><button>全局精简</button><button>最少删行修复</button><button>隐藏文件与点段</button><button>长文件名规则</button></nav>
+<nav><button>打包目录误入</button><button>两条规则联合覆盖</button><button>跨层匹配</button><button>目录迁移</button><button>能删哪一条？</button><button>批量精简</button><button>发布清单审查</button><button>最少回归样例</button><button>全局精简</button><button>最少删行修复</button><button>隐藏文件与点段</button><button>长文件名规则</button><button>首段规则竞争</button></nav>
 <div class="line"><label><input id="strict" type="checkbox" checked> 发布文件模式</label><small id="domain"></small></div>
 <div class="grid"><section><label for="a">原规则</label><textarea id="a" name="a" spellcheck="false"></textarea></section><section><label for="b">新规则</label><textarea id="b" name="b" spellcheck="false"></textarea></section></div>
 <section id="result" aria-live="polite"><div class="line"><small id="title"></small><small id="states"></small></div>
@@ -59,6 +59,8 @@ presets.push(['+dist/public/**\n-dist/**\n+**','+dist/**\n-dist/public/**\n+dist
 presets.push(['+src/.','+src/.*'])
 const width='?'.repeat(16)
 presets.push(['+**a'+width+'*.zip','+**a*'+width+'.zip'])
+const heads=['ab','cd','ef'].map(pair=>'+*'+pair[0]+width+pair[1]+'**').join('\n')
+presets.push([heads,'-*a?**\n'+heads])
 const current=()=>[$('a').value,$('b').value,$('strict').checked,$('manifest').open?$('files').value:null]
 let displayed
 function check(){
@@ -83,7 +85,10 @@ function check(){
   $('title').textContent=({different:'最短反例',different_partial:'已找到反例 · 搜索未完成',equivalent:'完整搜索',invalid:'无法比较',limit:'未得出结论'})[r.status]
   $('path').textContent=r.witness||({equivalent:'纳入结果一致',invalid:'请检查规则格式与长度',limit:'已达到搜索上限'})[r.status]
   const text=(i,yes)=>(i<0?'默认':'第 '+(i+1)+' 条')+(yes?'纳入':'排除')
-  $('info').textContent=r.witness?'原规则 · '+text(r.before,r.before_included)+'　→　新规则 · '+text(r.after,r.after_included):full?'在当前路径语法范围内，两组规则接受相同的路径。':'最多合计 256 条，每条模式 1–128 个字符。请检查空行、连续三个星号和非 ASCII 字符。'
+  $('info').textContent=r.status==='limit'?'当前预算不足，不能判定等价。可先核对具体文件清单。':r.witness?'原规则 · '+text(r.before,r.before_included)+'　→　新规则 · '+text(r.after,r.after_included):full?'在当前路径语法范围内，两组规则接受相同的路径。':'最多合计 256 条，每条模式 1–128 个字符。请检查空行、连续三个星号和非 ASCII 字符。'
+  if(full && r.witness && r.rollback && !r.rollback.uncovered && r.rollback.forced.length){
+    $('info').textContent+='。恢复原行为至少需删除 '+r.rollback.forced.length+' 条新规则，详见下方修复方案。'
+  }
   $('fixtures').hidden=$('note').hidden=!full
   if($('manifest').open)input.paths=read('files')
   const audit=!input.paths?undefined:input.paths.length?JSON.parse((strict?api.tree:api.manifest)(JSON.stringify(input))):null
