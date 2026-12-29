@@ -754,7 +754,9 @@ fn Program::length_step(
 ///|
 // Fixed-width fragments with matching wildcard kinds. A missing leading
 // or trailing wildcard pins that occurrence to the corresponding endpoint.
-fn Program::fragment_paths(self : Program) -> (Array[Array[Char]], Bool)? {
+fn Program::parts(
+  self : Program,
+) -> (Array[(Array[Token], Bool, Bool)], Char, Bool)? {
   if self.starts.length() < 2 || self.starts.length() > 24 {
     return None
   }
@@ -786,9 +788,9 @@ fn Program::fragment_paths(self : Program) -> (Array[Array[Char]], Bool)? {
     last_edge > first_edge + 1 &&
     (self.code[last_edge - 1] is Star || self.code[last_edge - 1] is Tree) &&
     !edge(self.code[last_edge - 1])
-  let patterns : Array[Array[Token]] = []
+
   let fragments = []
-  let mut pinned = false
+
   let used = Array::make(128, false)
   for start in self.starts {
     let prefix = !edge(self.code[start])
@@ -823,9 +825,8 @@ fn Program::fragment_paths(self : Program) -> (Array[Array[Char]], Bool)? {
       (!suffix && !(self.code[i + 1] is End(_))) {
       return None
     }
-    patterns.push(part)
+
     fragments.push((part, prefix, suffix))
-    pinned = pinned || prefix || suffix
   }
   // Filling every ? with a fresh character defeats every avoidable
   // occurrence of the other fragment simultaneously. If it still matches,
@@ -840,13 +841,163 @@ fn Program::fragment_paths(self : Program) -> (Array[Array[Char]], Bool)? {
   if fresh == '/' {
     return None
   }
+  Some((fragments, fresh, tree && !mixed))
+}
+
+///|
+// Equal-width floating pairs with private endpoints admit an exact packing.
+// For gap g, starts cannot coincide or differ by g. Each 2g block therefore
+// holds at most g starts (one per residue); filling its first g slots attains
+// the bound for every prefix. A separate short row needs one free literal
+// position, or one extra character when the packing is full.
+fn Program::packed_pairs(
+  self : Program,
+  nodes : Array[Node],
+  budget : Int32,
+) -> Int32 {
+  guard self.starts.length() >= 11 && self.starts.length() <= 15 else {
+    return 0
+  }
+  guard self.parts() is Some((parts, fresh, _)) else { return 0 }
+  let pairs : Array[(Char, Char, Int32)] = []
+  let used = Array::make(128, false)
+  let mut gap = 0
+  let mut short = -1
+  let mut key = fresh
+  let mut flip = false
+  for i, part in parts {
+    let (body, left, right) = part
+    guard !left && !right else { return 0 }
+    let end = self.starts[i] + body.length() + 2
+    guard self.code[end] is End(_) else { return 0 }
+    if body.length() == 2 && short < 0 {
+      match body[:] {
+        [Literal(c), One] => key = c
+        [One, Literal(c)] => {
+          key = c
+          flip = true
+        }
+        _ => return 0
+      }
+      short = end
+      continue
+    }
+    let g = body.length() - 1
+    guard g >= 2 &&
+      g <= 32 &&
+      (gap == 0 || gap == g) &&
+      body[1:g].all(t => t is One) else {
+      return 0
+    }
+    guard body[0] is Literal(x) && body[g] is Literal(y) else { return 0 }
+    guard x != y && !used[x.to_int()] && !used[y.to_int()] else { return 0 }
+    used[x.to_int()] = true
+    used[y.to_int()] = true
+    gap = g
+    pairs.push((x, y, end))
+  }
+  let n = pairs.length()
+  guard n >= 11 && n <= 14 else { return 0 }
+  let mut force = 0
+  for i, (x, y, _) in pairs {
+    if flip {
+      pairs[i] = (y, x, pairs[i].2)
+    }
+    if pairs[i].0 == key {
+      force = 1 << i
+    }
+  }
+  guard short < 0 || force != 0 else { return 0 }
+  let count = if short < 0 { 1 << n } else { 3 << (n - 1) }
+  guard count <= budget else { return 0 }
+  let staged : Array[Node] = []
+  let pos = Array::make(128, 0UL)
+  for bits in 0..<(1 << n) {
+    let implied = (bits & force) != 0
+    let variants = if short < 0 || implied { 1 } else { 2 }
+    for v in 0..<variants {
+      if bits == 0 && v == 0 {
+        continue
+      }
+      let k = bits.popcnt()
+      let last = k - 1
+      let width = if k == 0 { 2 } else { last + last / gap * gap + gap + 1 }
+      let size = if v == 1 && width == 2 * k { width + 1 } else { width }
+      guard size <= 63 else { return 0 }
+      let path = Array::make(size, fresh)
+      let mut j = 0
+      for i, (x, y, _) in pairs {
+        if (bits & (1 << i)) != 0 {
+          let start = j + j / gap * gap + (size - width)
+          path[start] = x
+          path[start + gap] = y
+          j += 1
+        }
+      }
+      if v == 1 {
+        // A full packing needs a spare at the front, not after the last endpoint.
+
+        for i in 0..<(size - 1) {
+          if path[i] == fresh {
+            path[i] = key
+            break
+          }
+        }
+      }
+      // Replay all offsets in parallel. Only terminal positions are consumed
+      // by the seeded search. Reject the whole batch on any mask mismatch.
+      for i, c in path {
+        pos[c.to_int()] = pos[c.to_int()] | (1UL << i)
+      }
+      let active = []
+      for i, (x, y, end) in pairs {
+        let hit = (pos[x.to_int()] & (pos[y.to_int()] >> gap)) != 0UL
+        guard hit == ((bits & (1 << i)) != 0) else { return 0 }
+        if hit {
+          active.push(end)
+        }
+      }
+      if short >= 0 {
+        let hit = (pos[key.to_int()] & ((1UL << (size - 1)) - 1UL)) != 0UL
+        guard hit == (implied || v == 1) else { return 0 }
+        if hit {
+          active.push(short)
+        }
+      }
+      for c in path {
+        pos[c.to_int()] = 0UL
+      }
+      if flip != self.reversed {
+        path.rev_in_place()
+      }
+      staged.push({
+        state: { active, segment: Name, },
+        parent: -1,
+        via: '/',
+        depth: size,
+        witness: Some(String::from_array(path)),
+      })
+    }
+  }
+  staged.sort_by((a, b) => a.depth - b.depth)
+  for node in staged {
+    nodes.push(node)
+  }
+  count
+}
+
+///|
+fn Program::fragment_paths(self : Program) -> (Array[Array[Char]], Bool)? {
+  guard self.parts() is Some((fragments, fresh, crosses)) else { return None }
+  let patterns = fragments.map(f => f.0)
+  let pinned = fragments.any(f => f.1 || f.2)
   fn fill(part : Array[Token]) -> Array[Char] {
     part.map(t => if t is Literal(c) { c } else { fresh })
   }
   // A pinned pair may need extra space to avoid the excluded endpoint.
   // Require distinct replay masks for every placement-derived certificate.
   if pinned || patterns.length() > 2 || patterns.any(p => p.length() < 3) {
-    guard group_paths(fragments, fresh, self.tree_domain, tree && !mixed)
+    guard group_paths(fragments, fresh, self.tree_domain, crosses)
       is Some(paths) else {
       return None
     }
@@ -1213,6 +1364,10 @@ fn Program::seed_fragments(
   nodes : Array[Node],
   budget : Int32,
 ) -> Int32 {
+  let packed = self.packed_pairs(nodes, budget)
+  if packed > 0 {
+    return packed
+  }
   guard self.fragment_paths() is Some((paths, strict)) else { return 0 }
   // A character absent from every literal can only traverse question
   // marks or stay on a star. A star followed by One could spawn a new

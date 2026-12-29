@@ -171,10 +171,14 @@ test "moderate wildcard runs compete before any individual run is wide" {
 
 ///|
 test "private endpoint permutations and filler jumps agree with single steps" {
-  let pairs = ["ab", "cd", "ef", "gh", "ij", "kl", "mn", "op", "qr", "st"]
+  let pairs = [
+    "ab", "cd", "ef", "gh", "ij", "kl", "mn", "op", "qr", "st", "uv", "wx",
+  ]
   for
     (q, n) in [
       ("???", 6),
+      ("???", 11),
+      ("?????", 12),
       ("???", 10),
       ("????", 8),
       ("?????", 9),
@@ -205,7 +209,11 @@ test "private endpoint permutations and filler jumps agree with single steps" {
       for c in chars {
         active = p.step(active, c)
       }
-      assert_true(active == node.state.active)
+      if n > 10 {
+        assert_true(p.matches(active) == p.matches(node.state.active))
+      } else {
+        assert_true(active == node.state.active)
+      }
     }
     let denied : Array[Node] = []
     assert_eq(p.seed_fragments(denied, r.states - 1), 0)

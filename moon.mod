@@ -1,6 +1,6 @@
 name = "jayjay9191/orderlens"
 
-version = "0.14.4"
+version = "0.14.5"
 
 readme = "README.md"
 
