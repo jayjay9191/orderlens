@@ -236,7 +236,7 @@ fn compile(
     reversed,
     tree_domain: tree,
     opposed: forward >= 12 && backward >= 12,
-    dense_fragments: starts.length() >= 3 && forward >= 10 && backward >= 10,
+    dense_fragments: starts.length() >= 3 && forward >= 3 && backward >= 3,
   })
 }
 

@@ -151,3 +151,20 @@ test "segment projection requires a common orientation and preserves priority" {
     assert_true(p.fragment_paths() is None)
   }
 }
+
+///|
+test "moderate wildcard runs compete before any individual run is wide" {
+  for
+    q in ["???", "????", "?????", "??????", "???????", "????????", "?????????"] {
+    let rows = ["ab", "cd", "ef", "gh", "ij"].map(pair => {
+      "+*" + pair[0:1].to_owned() + q + pair[1:].to_owned() + "**"
+    })
+    for tree_domain in [false, true] {
+      let r = compare(rows, ["-*a?**"] + rows, tree_domain~)
+      assert_eq(r.status, "different")
+      assert_eq(r.removed.length(), q.length() + 2)
+      assert_eq(r.rollback.unwrap().forced, [0])
+      assert_true(r.basis is Some(_))
+    }
+  }
+}
