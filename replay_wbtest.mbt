@@ -12,7 +12,7 @@ test "fragment replay retains only terminal witnesses" {
     depth: 0,
   }
   let nodes = [root]
-  assert_true(p.seed_fragments(nodes, 50000))
+  assert_true(p.seed_fragments(nodes, 50000) > 0)
   assert_eq(nodes.length(), 8)
   for i in 1..<nodes.length() {
     assert_true(p.trace(nodes, i).length() >= 18)
@@ -166,5 +166,46 @@ test "moderate wildcard runs compete before any individual run is wide" {
       assert_eq(r.rollback.unwrap().forced, [0])
       assert_true(r.basis is Some(_))
     }
+  }
+}
+
+///|
+test "private endpoint permutations and filler jumps agree with single steps" {
+  let pairs = ["ab", "cd", "ef", "gh", "ij", "kl", "mn", "op", "qr", "st"]
+  for
+    (q, n) in [
+      ("???", 6),
+      ("??????", 8),
+      ("??????????", 10),
+      ("????????????????", 10),
+    ] {
+    let rows = pairs[:n]
+      .to_owned()
+      .map(t => "+*" + t[0:1].to_owned() + q + t[1:].to_owned() + "**")
+    let changed = ["-*a?**"] + rows
+    let r = compare(rows, changed, tree_domain=true)
+    assert_eq(r.status, "different")
+    assert_eq(r.removed.length(), q.length() + 2)
+    assert_eq(r.rollback.unwrap().forced, [0])
+    assert_true(r.states <= 20000)
+    guard compile(rows + changed, true) is Some(p) else { fail("compile") }
+    let nodes : Array[Node] = []
+    assert_eq(p.seed_fragments(nodes, 20000), r.states)
+    // A match of the ab row forces the a? row. Exclude the all-zero mask.
+    assert_eq(nodes.length(), 3 * (1 << (n - 1)) - 1)
+    for node in nodes {
+      let mut active = p.initial()
+      let chars = node.witness.unwrap().to_array()
+      if p.reversed {
+        chars.rev_in_place()
+      }
+      for c in chars {
+        active = p.step(active, c)
+      }
+      assert_true(active == node.state.active)
+    }
+    let denied : Array[Node] = []
+    assert_eq(p.seed_fragments(denied, r.states - 1), 0)
+    assert_true(denied.is_empty())
   }
 }

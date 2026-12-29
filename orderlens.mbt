@@ -1060,6 +1060,42 @@ fn group_paths(
     selected.sort_by((a, b) => {
       (if a.1 || a.2 { 0 } else { 1 }) - (if b.1 || b.2 { 0 } else { 1 })
     })
+    // A floating pair of private literals separated by wildcards has
+    // interchangeable placements with every private pair of equal width.
+    // Neither literal can overlap another literal. Sort their offsets to
+    // avoid trying all permutations, without constraining shared letters.
+    let freq = Array::make(128, 0)
+    for item in selected {
+      for t in item.0 {
+        if t is Literal(c) {
+          freq[c.to_int()] += 1
+        }
+      }
+    }
+    let previous = Array::make(selected.length(), -1)
+    let offsets = Array::make(selected.length(), 0)
+    let by_width : Map[Int32, Int32] = Map([])
+    for j, item in selected {
+      let part = item.0
+      let w = part.length()
+      if w < 2 || item.1 || item.2 || item.3 || item.4 {
+        continue
+      }
+      guard part[0] is Literal(a) && part[w - 1] is Literal(b) else { continue }
+      if freq[a.to_int()] == 1 &&
+        freq[b.to_int()] == 1 &&
+        part[1:w - 1].all(t => t is One) {
+        previous[j] = by_width.get(w).unwrap_or(-1)
+        by_width[w] = j
+      }
+    }
+    // Reserve a distinct start for every later interchangeable pair.
+    let later = Array::make(selected.length(), 0)
+    for j = selected.length() - 1; j >= 0; j = j - 1 {
+      if previous[j] >= 0 {
+        later[previous[j]] = later[j] + 1
+      }
+    }
     // For a fixed length enumerate placements, not strings. Only literal
     // constraints need storage; a fresh symbol fills all remaining slots.
     fn place(index : Int32, path : Array[Char]) -> Array[Char]? {
@@ -1073,8 +1109,14 @@ fn group_paths(
       }
       let (part, prefix, suffix, skip_left, skip_right) = selected[index]
       let last = path.length() - part.length()
-      let lo = if skip_left { 1 } else { 0 }
-      let hi = if skip_right { last - 1 } else { last }
+      let lo = if previous[index] >= 0 {
+        offsets[previous[index]] + 1
+      } else if skip_left {
+        1
+      } else {
+        0
+      }
+      let hi = if skip_right { last - 1 } else { last - later[index] }
       if hi < lo {
         return None
       }
@@ -1095,6 +1137,7 @@ fn group_paths(
             next[off + k] = c
           }
         }
+        offsets[index] = off
         if ok && place(index + 1, next) is Some(solution) {
           return Some(solution)
         }
@@ -1136,15 +1179,23 @@ fn Program::seed_fragments(
   self : Program,
   nodes : Array[Node],
   budget : Int32,
-) -> Bool {
-  guard self.fragment_paths() is Some((paths, strict)) else { return false }
+) -> Int32 {
+  guard self.fragment_paths() is Some((paths, strict)) else { return 0 }
+  // A character absent from every literal can only traverse question
+  // marks or stay on a star. A star followed by One could spawn a new
+  // partial match at every step; keep ordinary replay in that case.
+  let literal = Array::make(128, false)
+  let mut jump = true
+  let stop = Array::makei(self.code.length(), i => i)
+  for i = self.code.length() - 1; i >= 0; i = i - 1 {
+    match self.code[i] {
+      Literal(c) => literal[c.to_int()] = true
+      One => stop[i] = stop[i + 1]
+      Star | Tree => if self.code[i + 1] is One { jump = false }
+      End(_) => ()
+    }
+  }
   let mut cost = 1
-  for path in paths {
-    cost += path.length()
-  }
-  if cost > budget {
-    return false
-  }
   // Each constructed witness matches at least the requested subset.
   // Distinct replay masks for all closed subsets prove exactness: a
   // strict superset would collide with a larger subset. Never keep a
@@ -1155,12 +1206,33 @@ fn Program::seed_fragments(
   for path in paths {
     let mut active = self.initial()
     let mut spare = []
-    for c in path {
+    let mut i = 0
+    while i < path.length() {
+      cost += 1
       replay_work += active.length()
-      if replay_work > 4000000 {
-        return false
+      if cost > budget || replay_work > 4000000 {
+        return 0
       }
-      self.step_into(active, c, spare)
+      let start = i
+      if jump {
+        while i < path.length() && !literal[path[i].to_int()] {
+          i += 1
+        }
+      }
+      if i - start <= 1 {
+        self.step_into(active, path[start], spare)
+        i = start + 1
+      } else {
+        spare.clear()
+        for pos in active {
+          let dest = pos + (i - start)
+          if dest <= stop[pos] {
+            self.add(spare, dest)
+          } else if self.code[stop[pos]] is Star || self.code[stop[pos]] is Tree {
+            self.add(spare, stop[pos])
+          }
+        }
+      }
       let prev = active
       active = spare
       spare = prev
@@ -1180,7 +1252,7 @@ fn Program::seed_fragments(
     if strict {
       let mask = self.matches(active)
       if mask == empty_mask || seen.contains(mask) {
-        return false
+        return 0
       }
       seen[mask] = true
     }
@@ -1188,7 +1260,7 @@ fn Program::seed_fragments(
   for node in staged {
     nodes.push(node)
   }
-  true
+  cost
 }
 
 ///|
@@ -1249,7 +1321,12 @@ pub fn compare(
   let nodes : Array[Node] = [
     { state: root, witness: None, parent: -1, via: '/', depth: 0, },
   ]
-  let seeded = bound == 0 && p.seed_fragments(nodes, budget)
+  let replay_states = if bound == 0 {
+    p.seed_fragments(nodes, budget)
+  } else {
+    0
+  }
+  let seeded = replay_states > 0
   let (split_end, included, owner_bits) = if seeded {
     (-1, empty_mask, empty_mask)
   } else {
@@ -1507,7 +1584,7 @@ pub fn compare(
     ..result,
     // Keep logical replay cost comparable with the public state budget.
     states: if seeded {
-      nodes.fold(init=1, fn(total, node) { total + node.depth })
+      replay_states
     } else {
       nodes.length()
     },
