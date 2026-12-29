@@ -1035,6 +1035,22 @@ fn group_paths(
       if (mask & (1 << i)) == 0 {
         continue
       }
+      // If an included longer fragment already forces this match, it
+      // needs no separate placement. Strict length prevents cycles.
+      let mut forced = false
+      for j in 0..<i {
+        if patterns[j].length() > part.length() &&
+          (mask & (1 << j)) != 0 &&
+          (implies[j] & (1 << i)) != 0 {
+          forced = true
+          break
+        }
+      }
+      if forced &&
+        (at_start[i] & mask) == at_start[i] &&
+        (at_end[i] & mask) == at_end[i] {
+        continue
+      }
       let skip_left = (at_start[i] & mask) != at_start[i]
       let skip_right = (at_end[i] & mask) != at_end[i]
       if skip_left {
@@ -1089,11 +1105,28 @@ fn group_paths(
         by_width[w] = j
       }
     }
+    // Distinct literals cannot share a position. Equal-width private
+    // pairs also forbid two starts exactly gap = width-1 apart. Each
+    // complete block of 2*gap starts holds at most gap pairs; the last
+    // block needs at least one position per remaining start.
+    let mut distinct = 0
+    for count in freq {
+      if count > 0 {
+        distinct += 1
+      }
+    }
+    lower = lower.max(distinct)
     // Reserve a distinct start for every later interchangeable pair.
     let later = Array::make(selected.length(), 0)
     for j = selected.length() - 1; j >= 0; j = j - 1 {
       if previous[j] >= 0 {
         later[previous[j]] = later[j] + 1
+      }
+    }
+    for j, item in selected {
+      if previous[j] < 0 && later[j] > 0 {
+        let gap = item.0.length() - 1
+        lower = lower.max(item.0.length() + later[j] + later[j] / gap * gap)
       }
     }
     // For a fixed length enumerate placements, not strings. Only literal
