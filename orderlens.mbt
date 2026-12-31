@@ -760,10 +760,6 @@ fn Program::parts(
   if self.starts.length() < 2 || self.starts.length() > 24 {
     return None
   }
-  // Several simultaneous runs can exhaust BFS before one run is very wide.
-  if !self.opposed && !self.dense_fragments {
-    return None
-  }
   let mut first_edge = self.starts[0]
   while self.code[first_edge] is Literal(_) || self.code[first_edge] is One {
     first_edge += 1
@@ -855,31 +851,29 @@ fn Program::packed_pairs(
   nodes : Array[Node],
   budget : Int32,
 ) -> Int32 {
-  guard self.starts.length() >= 11 && self.starts.length() <= 15 else {
+  guard self.starts.length() >= 8 && self.starts.length() <= 20 else {
     return 0
   }
   guard self.parts() is Some((parts, fresh, _)) else { return 0 }
   let pairs : Array[(Char, Char, Int32)] = []
   let used = Array::make(128, false)
   let mut gap = 0
-  let mut short = -1
-  let mut key = fresh
+  let shorts : Array[(Char, Int32)] = []
   let mut flip = false
   for i, part in parts {
     let (body, left, right) = part
     guard !left && !right else { return 0 }
     let end = self.starts[i] + body.length() + 2
     guard self.code[end] is End(_) else { return 0 }
-    if body.length() == 2 && short < 0 {
-      match body[:] {
-        [Literal(c), One] => key = c
-        [One, Literal(c)] => {
-          key = c
-          flip = true
-        }
+    if body.length() == 2 {
+      let (key, reverse) = match body[:] {
+        [Literal(c), One] => (c, false)
+        [One, Literal(c)] => (c, true)
         _ => return 0
       }
-      short = end
+      guard shorts.is_empty() || reverse == flip else { return 0 }
+      flip = reverse
+      shorts.push((key, end))
       continue
     }
     let g = body.length() - 1
@@ -897,32 +891,48 @@ fn Program::packed_pairs(
     pairs.push((x, y, end))
   }
   let n = pairs.length()
-  guard n >= 11 && n <= 14 else { return 0 }
-  let mut force = 0
-  for i, (x, y, _) in pairs {
-    if flip {
-      pairs[i] = (y, x, pairs[i].2)
-    }
-    if pairs[i].0 == key {
-      force = 1 << i
+  guard n <= 14 && (n >= 11 || (n >= 6 && shorts.length() >= 2)) else {
+    return 0
+  }
+  if flip {
+    for i, (x, y, end) in pairs {
+      pairs[i] = (y, x, end)
     }
   }
-  guard short < 0 || force != 0 else { return 0 }
-  let count = if short < 0 { 1 << n } else { 3 << (n - 1) }
+  // Each linked pair has three possibilities: neither, short only, or
+  // both. Other pairs have two. Charge the root for the empty subset.
+  let links = []
+  let mut linked = 0
+  let mut count = 1 << n
+  for (key, end) in shorts {
+    let mut bit = 0
+    for i, (x, _, _) in pairs {
+      if x == key {
+        bit = 1 << i
+      }
+    }
+    guard bit != 0 && (linked & bit) == 0 else { return 0 }
+    links.push((key, end, bit))
+    linked = linked | bit
+    count = count / 2 * 3
+  }
   guard count <= budget else { return 0 }
   let staged : Array[Node] = []
   let pos = Array::make(128, 0UL)
   for bits in 0..<(1 << n) {
-    let implied = (bits & force) != 0
-    let variants = if short < 0 || implied { 1 } else { 2 }
-    for v in 0..<variants {
+    let optional = linked - (linked & bits)
+    // Enumerate just the subsets of short rows not implied by a pair.
+    for v = optional; v >= 0; v = (if v == 0 { -1 } else { (v - 1) & optional }) {
       if bits == 0 && v == 0 {
         continue
       }
       let k = bits.popcnt()
       let last = k - 1
-      let width = if k == 0 { 2 } else { last + last / gap * gap + gap + 1 }
-      let size = if v == 1 && width == 2 * k { width + 1 } else { width }
+      let width = if k == 0 { 0 } else { last + last / gap * gap + gap + 1 }
+      // Every extra key needs a free slot before the last character.
+      // With pairs the last endpoint already occupies that character.
+      let minimum = if k == 0 { v.popcnt() + 1 } else { 2 * k + v.popcnt() }
+      let size = if width > minimum { width } else { minimum }
       guard size <= 63 else { return 0 }
       let path = Array::make(size, fresh)
       let mut j = 0
@@ -934,14 +944,15 @@ fn Program::packed_pairs(
           j += 1
         }
       }
-      if v == 1 {
-        // A full packing needs a spare at the front, not after the last endpoint.
-
-        for i in 0..<(size - 1) {
-          if path[i] == fresh {
-            path[i] = key
-            break
+      let mut slot = 0
+      for i, (x, _, _) in pairs {
+        if (v & (1 << i)) != 0 {
+          while slot < size - 1 && path[slot] != fresh {
+            slot += 1
           }
+          guard slot < size - 1 else { return 0 }
+          path[slot] = x
+          slot += 1
         }
       }
       // Replay all offsets in parallel. Only terminal positions are consumed
@@ -957,9 +968,10 @@ fn Program::packed_pairs(
           active.push(end)
         }
       }
-      if short >= 0 {
+      for (key, short, bit) in links {
         let hit = (pos[key.to_int()] & ((1UL << (size - 1)) - 1UL)) != 0UL
-        guard hit == (implied || v == 1) else { return 0 }
+        let expected = ((bits | v) & bit) != 0
+        guard hit == expected else { return 0 }
         if hit {
           active.push(short)
         }
@@ -979,6 +991,7 @@ fn Program::packed_pairs(
       })
     }
   }
+  guard staged.length() + 1 == count else { return 0 }
   staged.sort_by((a, b) => a.depth - b.depth)
   for node in staged {
     nodes.push(node)
@@ -988,6 +1001,10 @@ fn Program::packed_pairs(
 
 ///|
 fn Program::fragment_paths(self : Program) -> (Array[Array[Char]], Bool)? {
+  // Several simultaneous runs can exhaust BFS before one run is very wide.
+  if !self.opposed && !self.dense_fragments {
+    return None
+  }
   guard self.parts() is Some((fragments, fresh, crosses)) else { return None }
   let patterns = fragments.map(f => f.0)
   let pinned = fragments.any(f => f.1 || f.2)

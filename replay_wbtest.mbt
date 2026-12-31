@@ -220,3 +220,44 @@ test "private endpoint permutations and filler jumps agree with single steps" {
     assert_true(denied.is_empty())
   }
 }
+
+///|
+test "multiple short guards cover every closed subset in either direction" {
+  let pairs = ["ab", "cd", "ef", "gh", "ij", "kl"]
+  for flip in [false, true] {
+    let rules = pairs.map(t => {
+      "+*" + t[0:1].to_owned() + "??" + t[1:].to_owned() + "**"
+    })
+    let extra = if flip {
+      ["-*?b**", "-*?d**", "-*?f**"]
+    } else {
+      ["-*a?**", "-*c?**", "-*e?**"]
+    }
+    let changed = extra + rules
+    guard compile(rules + changed, true) is Some(p) else { fail("compile") }
+    let nodes = []
+    assert_eq(p.packed_pairs(nodes, 215), 0)
+    assert_true(nodes.is_empty())
+    assert_eq(p.packed_pairs(nodes, 216), 216)
+    let seen : Map[RuleMask, Bool] = Map([])
+    let mut depth = 0
+    for node in nodes {
+      let mut active = p.initial()
+      let chars = node.witness.unwrap().to_array()
+      assert_true(chars.length() >= depth)
+      depth = chars.length()
+      if p.reversed {
+        chars.rev_in_place()
+      }
+      for c in chars {
+        active = p.step(active, c)
+      }
+      let mask = p.matches(active)
+      assert_true(mask == p.matches(node.state.active) && !seen.contains(mask))
+      seen[mask] = true
+    }
+    assert_eq(seen.length(), 215)
+    let r = compare(rules, changed, tree_domain=true)
+    assert_eq(r.rollback.unwrap().forced, [0, 1, 2])
+  }
+}
